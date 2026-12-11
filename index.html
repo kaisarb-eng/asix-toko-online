@@ -2,7 +2,7 @@
 =========================================================================
 FILE 3: index.html — Frontend SPA (10 Layar Stitch) + PWA (GitHub/Vercel)
 Proyek  : Sistem Hybrid Katalog Digital & POS Kasir UMKM (White-Label)
-Update  : Kategori Dinamis Sesuai Google Sheet + Filter Terlaris & Terbaru
+Update  : Preset Warna Pink, Kuning, Coklat + Auto-Kontras Teks Dinamis
 =========================================================================
 DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 [F1]  Katalog Pelanggan, Kategori Dinamis per Toko, Filter Terlaris/Terbaru & Zoom Foto
@@ -50,10 +50,10 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         extend: {
           colors: {
             primary: 'var(--color-primary)',
-            'on-primary': '#1E1E1E',
+            'on-primary': 'var(--color-on-primary)',
             'primary-dark': 'var(--color-primary-dark)',
             'primary-container': 'var(--color-primary-container)',
-            'on-primary-container': '#561F00',
+            'on-primary-container': 'var(--color-on-primary-container)',
             secondary: '#1E1E1E',
             'on-secondary': '#FFFFFF',
             surface: '#FFFFFF',
@@ -92,8 +92,10 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
   <style>
     :root {
       --color-primary: #FF6B00;
+      --color-on-primary: #1E1E1E;
       --color-primary-dark: #C85300;
       --color-primary-container: #FFEDE6;
+      --color-on-primary-container: #561F00;
     }
     body {
       font-family: "Instrument Sans", sans-serif;
@@ -156,7 +158,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
       searchPublic: '',
       categoryPublic: 'SEMUA',
-      publicFilterMode: 'SEMUA', // SEMUA | TERLARIS | TERBARU
+      publicFilterMode: 'SEMUA',
       publicCart: [],
       checkoutForm: { nama: '', wa: '', metode: 'Ambil di Toko', catatan: '' },
 
@@ -190,7 +192,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
     function getCategoryIcon(catName) {
       const s = String(catName || '').toLowerCase();
-      // Kecantikan & Fashion
       if (s.includes('parfum') || s.includes('wangi')) return 'air';
       if (s.includes('lipstik') || s.includes('lip')) return 'face_retouching_natural';
       if (s.includes('skincare') || s.includes('wajah')) return 'spa';
@@ -198,13 +199,11 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       if (s.includes('blush') || s.includes('highlighter')) return 'auto_awesome';
       if (s.includes('mata') || s.includes('alis') || s.includes('makeup')) return 'visibility';
       if (s.includes('tubuh') || s.includes('rambut') || s.includes('body')) return 'self_improvement';
-      // Rumah Tangga (Toko Asix)
       if (s.includes('kebersihan') || s.includes('sapu')) return 'cleaning_services';
       if (s.includes('cairan') || s.includes('pembersih')) return 'water_drop';
       if (s.includes('makan') || s.includes('minum')) return 'restaurant';
       if (s.includes('masak') || s.includes('dapur')) return 'skillet';
       if (s.includes('plastik') || s.includes('harian')) return 'shopping_bag';
-      // Umum
       if (s.includes('makanan') || s.includes('snack')) return 'fastfood';
       if (s.includes('minuman') || s.includes('kopi')) return 'local_cafe';
       if (s.includes('fashion') || s.includes('baju')) return 'checkroom';
@@ -229,7 +228,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     /* =====================================================================
-     * UTILITAS FORMAT, WARNA TEMA, TOAST & KOMPRESI GAMBAR
+     * UTILITAS FORMAT, WARNA TEMA + AUTO-KONTRAS, TOAST & KOMPRESI GAMBAR
      * ===================================================================== */
     function esc(str) {
       return String(str == null ? '' : str)
@@ -265,14 +264,29 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
     }
 
+    /**
+     * Menghitung luminance WCAG agar tulisan di atas warna tema (on-primary)
+     * otomatis gelap di warna terang (Kuning/Oranye) dan putih di warna gelap (Pink/Coklat/Biru/Hijau/Hitam).
+     */
     function applyThemeColor(hex) {
       const validHex = /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#FF6B00';
       const { r, g, b } = hexToRgb(validHex);
       const dark = `rgb(${Math.max(0, Math.round(r * 0.78))}, ${Math.max(0, Math.round(g * 0.78))}, ${Math.max(0, Math.round(b * 0.78))})`;
-      const light = `rgba(${r}, ${g}, ${b}, 0.12)`;
+      const light = `rgba(${r}, ${g}, ${b}, 0.14)`;
+
+      // Rumus persepsi kecerahan (YIQ) — ambang 155 sangat ideal untuk kontras tombol
+      const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+      const onPrimary = brightness > 155 ? '#1E1E1E' : '#FFFFFF';
+      const onContainer = brightness > 210
+        ? '#1E1E1E'
+        : `rgb(${Math.round(r * 0.42)}, ${Math.round(g * 0.42)}, ${Math.round(b * 0.42)})`;
+
       document.documentElement.style.setProperty('--color-primary', validHex);
+      document.documentElement.style.setProperty('--color-on-primary', onPrimary);
       document.documentElement.style.setProperty('--color-primary-dark', dark);
       document.documentElement.style.setProperty('--color-primary-container', light);
+      document.documentElement.style.setProperty('--color-on-primary-container', onContainer);
+
       const meta = document.getElementById('metaThemeColor');
       if (meta) meta.setAttribute('content', validHex);
     }
@@ -393,7 +407,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               <p class="text-xs text-on-surface-variant">${esc(formatCategoryLabel(p.kategori))}</p>
               <div class="flex items-center justify-between mt-2 pt-2 border-t border-outline-variant">
                 <div>
-                  <div class="font-display font-bold text-xl text-primary tabular-nums">${fmtRp(p.harga_jual_ecer)}<span class="text-xs font-normal text-on-surface-variant"> /${esc(p.satuan_dasar)}</span></div>
+                  <div class="font-display font-bold text-xl text-on-surface tabular-nums">${fmtRp(p.harga_jual_ecer)}<span class="text-xs font-normal text-on-surface-variant"> /${esc(p.satuan_dasar)}</span></div>
                   ${p.satuan_grosir && p.harga_jual_grosir > 0
                     ? `<div class="text-xs text-on-surface-variant tabular-nums">Grosir ${esc(p.satuan_grosir)} (${p.isi_per_grosir}): <b>${fmtRp(p.harga_jual_grosir)}</b></div>`
                     : ''}
@@ -1405,7 +1419,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             <h3 onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="cursor-pointer font-semibold text-sm text-on-surface line-clamp-2 mt-2 leading-snug">${esc(p.nama_produk)}</h3>
             <p class="text-xs text-on-surface-variant mt-0.5">Stok: <span class="tabular-nums font-medium">${p.stok_saat_ini}</span> ${esc(p.satuan_dasar)}</p>
             ${p.satuan_grosir && p.harga_jual_grosir > 0
-              ? `<p class="text-[11px] text-primary font-medium mt-0.5 tabular-nums">${esc(p.satuan_grosir)} (${p.isi_per_grosir}): ${fmtRp(p.harga_jual_grosir)}</p>`
+              ? `<p class="text-[11px] text-on-primary-container font-medium mt-0.5 tabular-nums">${esc(p.satuan_grosir)} (${p.isi_per_grosir}): ${fmtRp(p.harga_jual_grosir)}</p>`
               : ''}
           </div>
           <div class="flex items-center justify-between mt-2.5 pt-2 border-t border-outline-variant/60">
@@ -1446,7 +1460,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             <input type="text" value="${esc(state.searchPublic)}" oninput="onPublicSearchInput(this.value)" placeholder="Cari nama produk atau kode SKU..." class="bg-transparent w-full text-sm focus:outline-none" />
           </div>
 
-          <!-- Kategori Dinamis Sesuai Google Sheet Toko -->
           <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button onclick="state.categoryPublic='SEMUA'; render();" class="min-w-[82px] shrink-0 rounded-xl p-2.5 flex flex-col items-center gap-1 border text-center transition ${state.categoryPublic === 'SEMUA' ? 'bg-primary text-on-primary border-primary font-semibold' : 'bg-primary-container text-on-primary-container border-transparent'}">
               <span class="material-symbols-outlined text-[22px]">apps</span>
@@ -1463,7 +1476,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             }).join('')}
           </div>
 
-          <!-- Filter Cepat: Semua / Terlaris / Terbaru -->
           <div class="flex items-center gap-2">
             ${[
               { id: 'SEMUA', icon: 'grid_view', label: 'Semua' },
@@ -1869,7 +1881,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                 <div class="bg-surface rounded-2xl p-4 border border-outline-variant flex flex-col justify-between gap-3">
                   <div>
                     <div class="flex items-center justify-between gap-2">
-                      <span class="font-mono text-xs font-bold text-primary">${esc(o.order_id)}</span>
+                      <span class="font-mono text-xs font-bold text-on-primary-container">${esc(o.order_id)}</span>
                       <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-semibold flex items-center gap-1">
                         <span class="material-symbols-outlined text-[14px]">${o.metode_ambil.includes('Antar') ? 'two_wheeler' : 'storefront'}</span>
                         ${esc(o.metode_ambil)}
@@ -1990,7 +2002,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               { label: 'Total HPP (Modal)', val: m.modal, cls: 'text-on-surface-variant' },
               { label: 'Laba Kotor', val: m.labaKotor, cls: 'text-success' },
               { label: 'Total Pengeluaran', val: m.pengeluaran, cls: 'text-error' },
-              { label: 'Laba Bersih', val: m.labaBersih, cls: 'text-primary' }
+              { label: 'Laba Bersih', val: m.labaBersih, cls: 'text-on-primary-container' }
             ].map(k => `
               <div class="bg-surface rounded-2xl p-4 border border-outline-variant">
                 <div class="text-xs text-on-surface-variant">${k.label}</div>
@@ -2069,7 +2081,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               </div>
               <div>
                 <div class="font-semibold text-sm">${esc(p.nama_produk)}</div>
-                <div class="text-[11px] text-on-surface-variant">${esc(formatCategoryLabel(p.kategori))} ${p.is_terlaris ? '• <span class="text-primary font-bold">Terlaris</span>' : ''}</div>
+                <div class="text-[11px] text-on-surface-variant">${esc(formatCategoryLabel(p.kategori))} ${p.is_terlaris ? '• <span class="text-on-primary-container font-bold">Terlaris</span>' : ''}</div>
               </div>
             </div>
           </td>
@@ -2274,6 +2286,15 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
     function renderOwnerPengaturanView() {
       const clientLink = window.location.origin + window.location.pathname + '?api=' + encodeURIComponent(state.apiUrl);
+      const colorPresets = [
+        { name: 'Oranye Toko Asix', hex: '#FF6B00' },
+        { name: 'Pink Cantik', hex: '#DB2777' },
+        { name: 'Kuning Cerah', hex: '#EAB308' },
+        { name: 'Coklat Hangat', hex: '#78350F' },
+        { name: 'Biru Elegan', hex: '#1D4ED8' },
+        { name: 'Hijau Segar', hex: '#16A34A' },
+        { name: 'Hitam Minimal', hex: '#1E1E1E' }
+      ];
       return `
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form onsubmit="submitSettingsForm(event)" class="lg:col-span-7 bg-surface rounded-2xl p-5 border border-outline-variant flex flex-col gap-4">
@@ -2304,19 +2325,17 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             </div>
 
             <div>
-              <label class="text-xs text-on-surface-variant block mb-2">Warna Tema Utama</label>
+              <label class="text-xs text-on-surface-variant block mb-2">Warna Tema Utama (Kontras tulisan otomatis menyesuaikan)</label>
               <div class="flex flex-wrap items-center gap-2">
-                ${[
-                  { name: 'Oranye Toko Asix', hex: '#FF6B00' },
-                  { name: 'Biru Elegan', hex: '#1D4ED8' },
-                  { name: 'Hijau Segar', hex: '#16A34A' },
-                  { name: 'Hitam Minimal', hex: '#1E1E1E' }
-                ].map(p => `
-                  <button type="button" onclick="document.getElementById('setWarna').value='${p.hex}'; applyThemeColor('${p.hex}');" class="px-3 py-1.5 rounded-xl border border-outline text-xs font-semibold flex items-center gap-1.5">
-                    <span class="w-4 h-4 rounded-full" style="background:${p.hex}"></span> ${p.name}
+                ${colorPresets.map(p => `
+                  <button type="button" onclick="document.getElementById('setWarna').value='${p.hex}'; applyThemeColor('${p.hex}');" class="px-3 py-1.5 rounded-xl border border-outline text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container">
+                    <span class="w-4 h-4 rounded-full border border-black/10" style="background:${p.hex}"></span> ${p.name}
                   </button>
                 `).join('')}
-                <input id="setWarna" type="color" value="${esc(state.settings.warna_utama)}" oninput="applyThemeColor(this.value)" class="w-10 h-9 rounded-lg cursor-pointer border border-outline" />
+                <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-outline text-xs font-semibold cursor-pointer">
+                  <span>Kustom:</span>
+                  <input id="setWarna" type="color" value="${esc(state.settings.warna_utama)}" oninput="applyThemeColor(this.value)" class="w-7 h-7 rounded cursor-pointer border-0 bg-transparent p-0" />
+                </label>
               </div>
             </div>
 
@@ -2349,7 +2368,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
           <div class="lg:col-span-5 flex flex-col gap-4">
             <div class="bg-surface rounded-2xl p-5 border border-outline-variant flex flex-col gap-3">
               <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-primary">qr_code_scanner</span>
+                <span class="material-symbols-outlined text-on-primary-container">qr_code_scanner</span>
                 <h3 class="font-display font-bold text-base">Link Khusus Klien (Untuk QR Meja & Bio WhatsApp)</h3>
               </div>
               <p class="text-xs text-on-surface-variant leading-relaxed">
