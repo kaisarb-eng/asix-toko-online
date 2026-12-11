@@ -2,12 +2,12 @@
 =========================================================================
 FILE 3: index.html — Frontend SPA (10 Layar Stitch) + PWA (GitHub/Vercel)
 Proyek  : Sistem Hybrid Katalog Digital & POS Kasir UMKM (White-Label)
-Default : Toko Asix (Perum Puri Indah Lestari FL09, Suko, Sidoarjo)
+Update  : Fix CRUD Edit Produk, Nama Pelanggan di Struk WA, Lightbox Zoom Foto
 =========================================================================
 DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
-[F1]  Katalog Pelanggan & Pencarian Instan (<0,1 detik dari cache localStorage)
+[F1]  Katalog Pelanggan, Pencarian Instan & Lightbox Zoom Foto Produk
 [F2]  Keranjang & Checkout WhatsApp Hybrid + Proteksi Anti-Double-Click
-[F3]  POS Kasir Responsif (Split-Screen Laptop >=1024px & Compact HP <1024px) + Anti-Double-Click
+[F3]  POS Kasir Responsif (Split-Screen Laptop & Compact HP) + Struk WA Personal
 [F4]  Manajemen Antrean Pesanan (Terima & Selesai / Batalkan)
 [F5]  Login RBAC (KASIR vs OWNER) & Proteksi UI HPP / Laba / Void
 [F6]  CRUD Master Produk & Multi-Satuan (Owner)
@@ -115,7 +115,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 <body class="bg-surface-container text-on-surface antialiased">
   <div id="app"></div>
   <div id="modalRoot"></div>
-  <div id="toastRoot" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
+  <div id="zoomRoot"></div>
+  <div id="toastRoot" class="fixed top-4 left-1/2 -translate-x-1/2 z-[120] flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
 
   <script>
     /* =====================================================================
@@ -141,8 +142,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       apiUrl: '',
       isOnline: navigator.onLine,
       isSyncing: false,
-      view: 'katalog', // katalog | keranjang | info_login | pos | antrean | owner_laporan | owner_produk | owner_stok | owner_pengeluaran | owner_transaksi | owner_pengaturan
-      user: null, // { user_id, nama, username, pin, role }
+      view: 'katalog',
+      user: null,
       settings: {
         nama_toko: 'Toko Asix',
         tagline: 'Asix Selalu Ada Aja',
@@ -161,30 +162,27 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       stockLogs: [],
       offlineQueue: [],
 
-      // State Katalog & Keranjang Pelanggan
       searchPublic: '',
       categoryPublic: 'SEMUA',
       onlyTerlarisPublic: false,
       publicCart: [],
       checkoutForm: { nama: '', wa: '', metode: 'Ambil di Toko', catatan: '' },
 
-      // State POS Kasir
       searchPos: '',
       categoryPos: 'SEMUA',
       posCart: [],
       posCustomerName: '',
       mobileCartOpen: false,
 
-      // State Modal Pembayaran & Struk
-      payModal: null, // { source: 'POS'|'ANTREAN', orderId, items, total, customerName, customerWa, method, cashReceived, receiptData }
+      payModal: null,
+      zoomProduct: null,
 
-      // State Owner
-      reportFilter: 'HARI_INI', // HARI_INI | 7_HARI | BULAN_INI | KUSTOM
+      reportFilter: 'HARI_INI',
       reportStart: '',
       reportEnd: '',
       ownerProdSearch: '',
       ownerProdCategory: 'SEMUA',
-      prodModal: null, // null | { mode: 'create'|'edit', data: {...} }
+      prodModal: null,
       stockPreselectSku: '',
       showLoginPin: false
     };
@@ -214,10 +212,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
     function todayISO() {
       const d = new Date();
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
     function nowWIBString() {
@@ -291,7 +286,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
             let quality = initialQuality;
             let dataUrl = canvas.toDataURL('image/jpeg', quality);
-            // Pastikan ukuran < 150 KB (~200.000 karakter Base64)
             while (dataUrl.length > 200000 && quality > 0.3) {
               quality = Number((quality - 0.1).toFixed(1));
               dataUrl = canvas.toDataURL('image/jpeg', quality);
@@ -320,6 +314,71 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       document.execCommand('copy');
       ta.remove();
       showToast(`${label} berhasil disalin!`, 'success');
+    }
+
+    /* =====================================================================
+     * LIGHTBOX ZOOM FOTO PRODUK (RINGAN & RESPONSIF HP)
+     * ===================================================================== */
+    function openZoomProduct(skuId, ev) {
+      if (ev) ev.stopPropagation();
+      const prod = state.products.find(p => p.sku_id === skuId);
+      if (!prod) return;
+      state.zoomProduct = prod;
+      renderZoomModal();
+    }
+
+    function closeZoomProduct() {
+      state.zoomProduct = null;
+      renderZoomModal();
+    }
+
+    function renderZoomModal() {
+      const root = document.getElementById('zoomRoot');
+      const p = state.zoomProduct;
+      if (!p) {
+        root.innerHTML = '';
+        return;
+      }
+      root.innerHTML = `
+        <div onclick="closeZoomProduct()" class="fixed inset-0 bg-black/80 z-[110] flex items-center justify-center p-4 backdrop-blur-xs">
+          <div onclick="event.stopPropagation()" class="w-full max-w-md bg-surface rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <div class="relative bg-surface-container flex items-center justify-center min-h-[260px] max-h-[65vh] overflow-hidden">
+              ${p.foto_url
+                ? `<img src="${esc(p.foto_url)}" class="w-full max-h-[65vh] object-contain" alt="${esc(p.nama_produk)}" />`
+                : `<div class="py-16 flex flex-col items-center text-primary/70"><span class="material-symbols-outlined text-7xl">${getCategoryIcon(p.kategori)}</span><span class="text-xs text-on-surface-variant mt-2">Belum ada foto produk</span></div>`}
+              <button onclick="closeZoomProduct()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/65 text-white flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+              </button>
+              ${p.is_terlaris ? `<span class="absolute top-3 left-3 bg-primary text-on-primary text-xs font-bold px-2.5 py-1 rounded-full">Terlaris</span>` : ''}
+            </div>
+            <div class="p-4 flex flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-xs text-on-surface-variant">${esc(p.sku_id)}</span>
+                <span class="text-xs text-on-surface-variant">Stok: <b class="tabular-nums text-on-surface">${p.stok_saat_ini} ${esc(p.satuan_dasar)}</b></span>
+              </div>
+              <h3 class="font-display font-bold text-lg text-on-surface leading-snug">${esc(p.nama_produk)}</h3>
+              <p class="text-xs text-on-surface-variant">${esc(p.kategori)}</p>
+              <div class="flex items-center justify-between mt-2 pt-2 border-t border-outline-variant">
+                <div>
+                  <div class="font-display font-bold text-xl text-primary tabular-nums">${fmtRp(p.harga_jual_ecer)}<span class="text-xs font-normal text-on-surface-variant"> /${esc(p.satuan_dasar)}</span></div>
+                  ${p.satuan_grosir && p.harga_jual_grosir > 0
+                    ? `<div class="text-xs text-on-surface-variant tabular-nums">Grosir ${esc(p.satuan_grosir)} (${p.isi_per_grosir}): <b>${fmtRp(p.harga_jual_grosir)}</b></div>`
+                    : ''}
+                </div>
+                ${state.view === 'katalog' ? `
+                  <button onclick="addToCart('PUBLIC','${esc(p.sku_id)}'); closeZoomProduct();" class="px-4 py-2.5 rounded-xl bg-primary text-on-primary font-bold text-xs flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[18px]">add_shopping_cart</span> Tambah
+                  </button>
+                ` : state.view === 'pos' ? `
+                  <button onclick="addToCart('POS','${esc(p.sku_id)}'); closeZoomProduct();" class="px-4 py-2.5 rounded-xl bg-primary text-on-primary font-bold text-xs flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[18px]">add</span> Masuk Nota
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     /* =====================================================================
@@ -395,7 +454,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       state.isSyncing = true;
       render();
       try {
-        // Jika ada antrean offline dan koneksi online, sinkronkan dulu [F7]
         if (navigator.onLine && state.offlineQueue.length > 0) {
           await flushOfflineQueue(true);
         }
@@ -445,7 +503,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
      * INISIALISASI APLIKASI & EVENT ONLINE/OFFLINE
      * ===================================================================== */
     function initApp() {
-      // 1. Cek parameter ?api=URL_GAS_TOKO untuk White-Label [F11]
       const params = new URLSearchParams(window.location.search);
       const apiParam = params.get('api');
       if (apiParam && apiParam.startsWith('http')) {
@@ -455,7 +512,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         state.apiUrl = localStorage.getItem(STORAGE_KEYS.API_URL) || '';
       }
 
-      // 2. Muat cache lokal agar instan 0 detik [F1]
       try {
         const cached = JSON.parse(localStorage.getItem(STORAGE_KEYS.CACHE_PUBLIC) || 'null');
         if (cached) {
@@ -471,22 +527,17 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         }
       } catch (e) {}
 
-      // Default tanggal filter kustom
       state.reportEnd = todayISO();
       state.reportStart = todayISO();
 
       applyThemeColor(state.settings.warna_utama);
       render();
 
-      // 3. Listener koneksi internet untuk Offline Queue [F7]
       window.addEventListener('online', () => {
         state.isOnline = true;
         showToast('Koneksi kembali online!', 'success');
-        if (state.user && state.offlineQueue.length > 0) {
-          flushOfflineQueue(false);
-        } else {
-          render();
-        }
+        if (state.user && state.offlineQueue.length > 0) flushOfflineQueue(false);
+        else render();
       });
       window.addEventListener('offline', () => {
         state.isOnline = false;
@@ -494,7 +545,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         render();
       });
 
-      // 4. Sinkronisasi awal di latar belakang
       if (state.apiUrl) {
         if (state.user) syncAdminData(true);
         else syncPublicData(true);
@@ -544,11 +594,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       if (!prod) return;
       const cart = target === 'POS' ? state.posCart : state.publicCart;
       const existing = cart.find(c => c.sku_id === skuId && c.tipe_satuan === 'ECER');
-      if (existing) {
-        existing.qty += 1;
-      } else {
-        cart.push({ sku_id: skuId, tipe_satuan: 'ECER', qty: 1 });
-      }
+      if (existing) existing.qty += 1;
+      else cart.push({ sku_id: skuId, tipe_satuan: 'ECER', qty: 1 });
       if (target === 'PUBLIC') {
         savePublicCart();
         showToast(`${prod.nama_produk} masuk keranjang`, 'success');
@@ -633,7 +680,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         return;
       }
 
-      // [F2] Proteksi Anti-Double-Click
       btn.disabled = true;
       btn.innerHTML = `<span class="material-symbols-outlined animate-spin-fast text-[20px]">progress_activity</span> Memproses...`;
 
@@ -721,7 +767,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     /* =====================================================================
-     * AKSI POS KASIR, PEMBAYARAN, STRUK WA & ANTREAN [F3, F4, F7]
+     * AKSI POS KASIR, PEMBAYARAN, STRUK WA PERSONAL & ANTREAN [F3, F4, F7]
      * ===================================================================== */
     function openPaymentModalFromPOS() {
       const { detailed, total } = calcCartItems(state.posCart);
@@ -735,7 +781,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         orderId: '',
         items: detailed,
         total: total,
-        customerName: state.posCustomerName || 'Pelanggan Umum',
+        customerName: (state.posCustomerName || '').trim() || 'Pelanggan Umum',
         customerWa: '',
         method: 'TUNAI',
         cashReceived: total,
@@ -779,7 +825,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         return;
       }
 
-      // [F3] Proteksi Anti-Double-Click
       btn.disabled = true;
       btn.innerHTML = `<span class="material-symbols-outlined animate-spin-fast text-[20px]">progress_activity</span> Memproses...`;
 
@@ -800,7 +845,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         }))
       };
 
-      // [F7] Offline Queue fallback jika internet putus saat POS
       if (!navigator.onLine && pm.source === 'POS') {
         queueOfflineTx(txPayload, pm);
         return;
@@ -815,6 +859,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         state.payModal.receiptData = {
           no_nota: res.no_nota,
           tanggal_waktu: res.tanggal_waktu,
+          customerName: res.nama_pelanggan || pm.customerName || 'Pelanggan Umum',
           total: res.total_omzet,
           metode: res.metode_bayar,
           kembalian: pm.method === 'TUNAI' ? Math.max(0, Number(pm.cashReceived) - res.total_omzet) : 0,
@@ -826,7 +871,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         renderModal();
         syncAdminData(true);
       } catch (err) {
-        // Jika gagal jaringan (Failed to fetch) pada mode POS -> masukkan ke Offline Queue [F7]
         if (pm.source === 'POS' && (!navigator.onLine || String(err.message).toLowerCase().includes('fetch'))) {
           queueOfflineTx(txPayload, pm);
           return;
@@ -839,17 +883,12 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
     function queueOfflineTx(txPayload, pm) {
       const offlineId = 'OFF-' + Date.now();
-      const localPayload = {
-        ...txPayload,
-        offline_id: offlineId,
-        tanggal_waktu: nowWIBString()
-      };
+      const localPayload = { ...txPayload, offline_id: offlineId, tanggal_waktu: nowWIBString() };
       delete localPayload.auth;
       delete localPayload.action;
       state.offlineQueue.push(localPayload);
       saveOfflineQueue();
 
-      // Kurangi stok lokal sementara agar kasir melihat estimasi stok terbaru
       pm.items.forEach(it => {
         const p = state.products.find(x => x.sku_id === it.sku_id);
         if (p) {
@@ -863,6 +902,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       state.payModal.receiptData = {
         no_nota: offlineId + ' (Antrean Offline)',
         tanggal_waktu: localPayload.tanggal_waktu,
+        customerName: pm.customerName || 'Pelanggan Umum',
         total: pm.total,
         metode: pm.method,
         kembalian: pm.method === 'TUNAI' ? Math.max(0, Number(pm.cashReceived) - pm.total) : 0,
@@ -879,25 +919,39 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       const r = state.payModal?.receiptData;
       if (!r) return;
       const inputWa = (document.getElementById('receiptWaInput')?.value || '').trim();
+      const inputNama = (document.getElementById('receiptNamaInput')?.value || r.customerName || '').trim();
       let cleanWa = inputWa.replace(/[^0-9]/g, '');
       if (cleanWa.startsWith('0')) cleanWa = '62' + cleanWa.substring(1);
       if (!cleanWa) {
         showToast('Masukkan nomor WhatsApp pembeli terlebih dahulu.', 'warning');
         return;
       }
+
+      const hasPersonalName = inputNama && inputNama.toLowerCase() !== 'pelanggan umum';
+      const sapaan = hasPersonalName
+        ? `Halo *Kak ${inputNama}*, berikut struk belanja Anda:\n`
+        : `Halo Kak, berikut struk belanja Anda:\n`;
+      const penutup = hasPersonalName
+        ? `Terima kasih telah berbelanja di *${state.settings.nama_toko}*, Kak ${inputNama}! Ditunggu kedatangannya kembali.`
+        : `Terima kasih telah berbelanja di *${state.settings.nama_toko}*!`;
+
       const text = [
+        sapaan,
         `*STRUK BELANJA — ${state.settings.nama_toko}*`,
         state.settings.alamat,
         `No. Nota: ${r.no_nota}`,
         `Tanggal: ${r.tanggal_waktu}`,
+        `Pelanggan: ${inputNama || 'Pelanggan Umum'}`,
         `Metode: ${r.metode}`,
         `--------------------------------`,
         ...(r.items || []).map(i => `${i.nama_produk} (${i.qty} ${i.satuan}) - ${fmtRp(i.subtotal_jual)}`),
         `--------------------------------`,
         `*Total Bayar: ${fmtRp(r.total)}*`,
         r.metode === 'TUNAI' ? `Kembalian: ${fmtRp(r.kembalian)}` : null,
-        `Terima kasih telah berbelanja di ${state.settings.nama_toko}!`
-      ].filter(Boolean).join('\n');
+        ``,
+        penutup
+      ].filter(v => v !== null).join('\n');
+
       window.open(`https://wa.me/${cleanWa}?text=${encodeURIComponent(text)}`, '_blank');
     }
 
@@ -979,11 +1033,14 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         stok_minimal: Number(document.getElementById('pmStokMin').value) || 0
       };
 
+      // FIX: mapping mode 'edit' -> operation 'update' sesuai Code.gs
+      const apiOperation = state.prodModal.mode === 'edit' ? 'update' : 'create';
+
       try {
         await apiPost({
           action: 'crudProduct',
           auth: getAuthPayload(),
-          operation: state.prodModal.mode,
+          operation: apiOperation,
           product
         });
         state.prodModal = null;
@@ -1154,24 +1211,17 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
       validExpenses.forEach(ex => { pengeluaran += Number(ex.nominal) || 0; });
 
-      // Top 10 Produk Terlaris pada periode terpilih
       const prodAgg = {};
       state.transactionDetails.forEach(d => {
         if (!validNotaSet.has(d.no_nota)) return;
-        if (!prodAgg[d.sku_id]) {
-          prodAgg[d.sku_id] = { sku_id: d.sku_id, nama: d.nama_produk, qty: 0, omzet: 0 };
-        }
+        if (!prodAgg[d.sku_id]) prodAgg[d.sku_id] = { sku_id: d.sku_id, nama: d.nama_produk, qty: 0, omzet: 0 };
         prodAgg[d.sku_id].qty += Number(d.qty) || 0;
         prodAgg[d.sku_id].omzet += Number(d.subtotal_jual) || 0;
       });
       const top10 = Object.values(prodAgg).sort((a, b) => b.omzet - a.omzet).slice(0, 10);
       const lowStock = state.products.filter(p => Number(p.stok_saat_ini) <= Number(p.stok_minimal));
 
-      return {
-        start, end, validTx, omzet, modal, labaKotor, pengeluaran,
-        labaBersih: labaKotor - pengeluaran,
-        byMethod, top10, lowStock
-      };
+      return { start, end, validTx, omzet, modal, labaKotor, pengeluaran, labaBersih: labaKotor - pengeluaran, byMethod, top10, lowStock };
     }
 
     function exportReportCSV() {
@@ -1304,13 +1354,14 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       return filtered.slice(0, 60).map(p => `
         <div class="bg-surface-container rounded-2xl p-3 flex flex-col justify-between border border-outline-variant/60">
           <div>
-            <div class="aspect-square rounded-xl bg-surface flex items-center justify-center overflow-hidden relative">
+            <div onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="cursor-pointer aspect-square rounded-xl bg-surface flex items-center justify-center overflow-hidden relative group">
               ${p.foto_url
-                ? `<img src="${esc(p.foto_url)}" loading="lazy" class="w-full h-full object-cover" onerror="this.outerHTML='<span class=\\'material-symbols-outlined text-4xl text-primary/70\\'>${getCategoryIcon(p.kategori)}</span>'" />`
+                ? `<img src="${esc(p.foto_url)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition" onerror="this.outerHTML='<span class=\\'material-symbols-outlined text-4xl text-primary/70\\'>${getCategoryIcon(p.kategori)}</span>'" />`
                 : `<span class="material-symbols-outlined text-4xl text-primary/70">${getCategoryIcon(p.kategori)}</span>`}
               ${p.is_terlaris ? `<span class="absolute top-1.5 left-1.5 bg-primary text-on-primary text-[10px] font-bold px-2 py-0.5 rounded-full">Terlaris</span>` : ''}
+              ${p.foto_url ? `<span class="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 text-white flex items-center justify-center"><span class="material-symbols-outlined text-[14px]">zoom_in</span></span>` : ''}
             </div>
-            <h3 class="font-semibold text-sm text-on-surface line-clamp-2 mt-2 leading-snug">${esc(p.nama_produk)}</h3>
+            <h3 onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="cursor-pointer font-semibold text-sm text-on-surface line-clamp-2 mt-2 leading-snug">${esc(p.nama_produk)}</h3>
             <p class="text-xs text-on-surface-variant mt-0.5">Stok: <span class="tabular-nums font-medium">${p.stok_saat_ini}</span> ${esc(p.satuan_dasar)}</p>
             ${p.satuan_grosir && p.harga_jual_grosir > 0
               ? `<p class="text-[11px] text-primary font-medium mt-0.5 tabular-nums">${esc(p.satuan_grosir)} (${p.isi_per_grosir}): ${fmtRp(p.harga_jual_grosir)}</p>`
@@ -1576,11 +1627,16 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         return `
           <div onclick="addToCart('POS','${esc(p.sku_id)}')" class="cursor-pointer bg-surface-container rounded-xl p-3 border ${q > 0 ? 'border-primary ring-1 ring-primary' : 'border-outline-variant'} flex flex-col justify-between hover:border-primary transition">
             <div>
-              <div class="flex items-center justify-between gap-1">
-                <span class="font-mono text-[10px] text-on-surface-variant">${esc(p.sku_id)}</span>
-                ${q > 0 ? `<span class="bg-primary text-on-primary text-[10px] font-bold px-1.5 py-0.5 rounded-full">${q}×</span>` : ''}
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div onclick="openZoomProduct('${esc(p.sku_id)}', event)" title="Zoom Foto" class="w-10 h-10 rounded-lg bg-surface overflow-hidden flex items-center justify-center shrink-0 border border-outline-variant">
+                  ${p.foto_url ? `<img src="${esc(p.foto_url)}" loading="lazy" class="w-full h-full object-cover" />` : `<span class="material-symbols-outlined text-primary/70 text-[20px]">${getCategoryIcon(p.kategori)}</span>`}
+                </div>
+                <div class="flex-1 min-w-0 text-right">
+                  <span class="font-mono text-[10px] text-on-surface-variant block">${esc(p.sku_id)}</span>
+                  ${q > 0 ? `<span class="inline-block bg-primary text-on-primary text-[10px] font-bold px-1.5 py-0.5 rounded-full">${q}×</span>` : ''}
+                </div>
               </div>
-              <div class="font-semibold text-sm text-on-surface line-clamp-2 mt-1">${esc(p.nama_produk)}</div>
+              <div class="font-semibold text-sm text-on-surface line-clamp-2">${esc(p.nama_produk)}</div>
               <div class="text-xs text-on-surface-variant mt-0.5">Stok: <b class="tabular-nums ${p.stok_saat_ini <= p.stok_minimal ? 'text-error' : ''}">${p.stok_saat_ini}</b> ${esc(p.satuan_dasar)}</div>
             </div>
             <div class="flex items-center justify-between mt-2 pt-2 border-t border-outline-variant/60">
@@ -1599,6 +1655,9 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         const q = getPosQtyForSku(p.sku_id);
         return `
           <div class="py-3 px-4 flex items-center justify-between gap-3">
+            <div onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="w-11 h-11 rounded-xl bg-surface-container overflow-hidden flex items-center justify-center shrink-0 border border-outline-variant cursor-pointer">
+              ${p.foto_url ? `<img src="${esc(p.foto_url)}" loading="lazy" class="w-full h-full object-cover" />` : `<span class="material-symbols-outlined text-primary/70 text-[22px]">${getCategoryIcon(p.kategori)}</span>`}
+            </div>
             <div class="min-w-0 flex-1">
               <div class="font-semibold text-sm text-on-surface truncate">${esc(p.nama_produk)}</div>
               <div class="text-xs text-on-surface-variant flex items-center gap-2 mt-0.5 tabular-nums">
@@ -1659,7 +1718,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     function renderPosView() {
       const { detailed, total, totalQty } = calcCartItems(state.posCart);
       return `
-        <!-- DESKTOP SPLIT-SCREEN (>= 1024px) -->
         <div class="hidden lg:grid lg:grid-cols-12 lg:gap-4 lg:p-6 min-h-[calc(100vh-64px)]">
           <div class="lg:col-span-7 bg-surface rounded-2xl p-4 flex flex-col gap-3 border border-outline-variant">
             <div class="bg-surface-container rounded-xl px-3.5 py-2.5 flex items-center gap-2 border border-outline-variant">
@@ -1680,7 +1738,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               <h2 class="font-display font-bold text-base">Nota Aktif (${totalQty} item)</h2>
               ${detailed.length > 0 ? `<button onclick="state.posCart=[]; render();" class="text-xs text-error font-semibold">Kosongkan</button>` : ''}
             </div>
-            <input type="text" value="${esc(state.posCustomerName)}" oninput="state.posCustomerName=this.value" placeholder="Nama pelanggan (opsional)" class="my-3 px-3 py-2 rounded-xl bg-surface-container border border-outline-variant text-sm" />
+            <input type="text" value="${esc(state.posCustomerName)}" oninput="state.posCustomerName=this.value" placeholder="Nama pelanggan (misal: Ibu Ani)" class="my-3 px-3 py-2 rounded-xl bg-surface-container border border-outline-variant text-sm" />
             ${renderPosCartList(detailed)}
             <div class="pt-3 mt-3 border-t border-outline-variant flex flex-col gap-3">
               <div class="flex items-center justify-between">
@@ -1694,7 +1752,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
           </div>
         </div>
 
-        <!-- HP COMPACT MODE (< 1024px) -->
         <div class="lg:hidden max-w-md mx-auto w-full bg-surface min-h-[calc(100vh-64px)] pb-24">
           <div class="p-3 sticky top-[60px] bg-surface z-20 border-b border-outline-variant">
             <div class="bg-surface-container rounded-xl px-3 py-2 flex items-center gap-2">
@@ -1711,7 +1768,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                   <h3 class="font-display font-bold text-base">Keranjang Kasir (${totalQty} item)</h3>
                   <button onclick="state.mobileCartOpen=false; render();"><span class="material-symbols-outlined">close</span></button>
                 </div>
-                <input type="text" value="${esc(state.posCustomerName)}" oninput="state.posCustomerName=this.value" placeholder="Nama pelanggan (opsional)" class="my-2.5 px-3 py-2 rounded-xl bg-surface-container text-sm" />
+                <input type="text" value="${esc(state.posCustomerName)}" oninput="state.posCustomerName=this.value" placeholder="Nama pelanggan (misal: Ibu Ani)" class="my-2.5 px-3 py-2 rounded-xl bg-surface-container text-sm" />
                 ${renderPosCartList(detailed)}
                 <button onclick="openPaymentModalFromPOS()" class="mt-3 w-full py-3.5 rounded-xl bg-primary text-on-primary font-display font-bold">Lanjut Pembayaran (${fmtRp(total)})</button>
               </div>
@@ -1880,11 +1937,9 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="bg-surface rounded-2xl p-4 border border-outline-variant">
-              <div class="flex items-center justify-between mb-3">
-                <h3 class="font-display font-bold text-base flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-warning">warning</span> Peringatan Stok Menipis (${m.lowStock.length})
-                </h3>
-              </div>
+              <h3 class="font-display font-bold text-base flex items-center gap-1.5 mb-3">
+                <span class="material-symbols-outlined text-warning">warning</span> Peringatan Stok Menipis (${m.lowStock.length})
+              </h3>
               ${m.lowStock.length === 0 ? `<p class="text-xs text-on-surface-variant py-4">Semua stok produk dalam kondisi aman.</p>` : `
                 <div class="divide-y divide-outline-variant max-h-72 overflow-y-auto">
                   ${m.lowStock.map(p => `
@@ -1939,13 +1994,20 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         if (q && !p.nama_produk.toLowerCase().includes(q) && !p.sku_id.toLowerCase().includes(q)) return false;
         return true;
       });
-      if (filtered.length === 0) return `<tr><td colspan="8" class="text-center py-8 text-on-surface-variant">Produk tidak ditemukan.</td></tr>`;
+      if (filtered.length === 0) return `<tr><td colspan="7" class="text-center py-8 text-on-surface-variant">Produk tidak ditemukan.</td></tr>`;
       return filtered.map(p => `
         <tr class="border-t border-outline-variant hover:bg-surface-container/60">
           <td class="p-3 font-mono text-xs">${esc(p.sku_id)}</td>
           <td class="p-3">
-            <div class="font-semibold text-sm">${esc(p.nama_produk)}</div>
-            <div class="text-[11px] text-on-surface-variant">${esc(p.kategori)} ${p.is_terlaris ? '• <span class="text-primary font-bold">Terlaris</span>' : ''}</div>
+            <div class="flex items-center gap-2.5">
+              <div onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="w-10 h-10 rounded-lg bg-surface-container overflow-hidden flex items-center justify-center shrink-0 border border-outline-variant cursor-pointer">
+                ${p.foto_url ? `<img src="${esc(p.foto_url)}" loading="lazy" class="w-full h-full object-cover" />` : `<span class="material-symbols-outlined text-primary/70 text-[18px]">${getCategoryIcon(p.kategori)}</span>`}
+              </div>
+              <div>
+                <div class="font-semibold text-sm">${esc(p.nama_produk)}</div>
+                <div class="text-[11px] text-on-surface-variant">${esc(p.kategori)} ${p.is_terlaris ? '• <span class="text-primary font-bold">Terlaris</span>' : ''}</div>
+              </div>
+            </div>
           </td>
           <td class="p-3 text-right tabular-nums text-xs text-on-surface-variant">${fmtRp(p.harga_modal)}</td>
           <td class="p-3 text-right tabular-nums text-xs font-semibold">${fmtRp(p.harga_jual_ecer)}/${esc(p.satuan_dasar)}</td>
@@ -2218,7 +2280,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             </button>
           </form>
 
-          <!-- [F11] Generator Link QR Meja & Bio WhatsApp -->
           <div class="lg:col-span-5 flex flex-col gap-4">
             <div class="bg-surface rounded-2xl p-5 border border-outline-variant flex flex-col gap-3">
               <div class="flex items-center gap-2">
@@ -2257,14 +2318,16 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                   <p class="font-mono text-xs text-on-surface-variant">${esc(r.no_nota)}</p>
                 </div>
                 <div class="bg-surface-container rounded-xl p-3.5 text-sm flex flex-col gap-1.5">
+                  <div class="flex justify-between"><span>Pelanggan</span><b>${esc(r.customerName)}</b></div>
                   <div class="flex justify-between"><span>Total Bayar</span><b class="tabular-nums">${fmtRp(r.total)}</b></div>
                   <div class="flex justify-between"><span>Metode</span><b>${esc(r.metode)}</b></div>
                   ${r.metode === 'TUNAI' ? `<div class="flex justify-between text-success"><span>Kembalian</span><b class="tabular-nums">${fmtRp(r.kembalian)}</b></div>` : ''}
                 </div>
-                <div>
-                  <label class="text-xs text-on-surface-variant">Kirim Struk Digital ke WhatsApp Pembeli</label>
-                  <div class="flex gap-2 mt-1">
-                    <input id="receiptWaInput" type="tel" value="${esc(r.wa || '')}" placeholder="08xxxxxxxxxx" class="flex-1 px-3 py-2.5 rounded-xl bg-surface-container border border-outline text-sm" />
+                <div class="flex flex-col gap-2">
+                  <label class="text-xs font-semibold text-on-surface-variant">Kirim Struk Digital ke WhatsApp Pembeli</label>
+                  <input id="receiptNamaInput" type="text" value="${esc(r.customerName === 'Pelanggan Umum' ? '' : r.customerName)}" placeholder="Nama pelanggan (opsional untuk sapaan WA)" class="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-sm" />
+                  <div class="flex gap-2">
+                    <input id="receiptWaInput" type="tel" value="${esc(r.wa || '')}" placeholder="No. WA pembeli (08xxxx)" class="flex-1 px-3 py-2.5 rounded-xl bg-surface-container border border-outline text-sm" />
                     <button onclick="sendReceiptWA()" class="px-4 py-2.5 rounded-xl bg-success text-white font-semibold text-xs flex items-center gap-1 shrink-0">
                       <span class="material-symbols-outlined text-[16px]">chat</span> Kirim Struk
                     </button>
@@ -2285,7 +2348,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                 <button onclick="state.payModal=null; renderModal();" class="p-1.5 rounded-full bg-surface-container"><span class="material-symbols-outlined text-[20px]">arrow_back</span></button>
                 <div>
                   <h3 class="font-display font-bold text-base">Pilih Metode Pembayaran</h3>
-                  <p class="font-mono text-[11px] text-on-surface-variant">INV-${todayISO().replace(/-/g, '')}-XXXX</p>
+                  <p class="font-mono text-[11px] text-on-surface-variant">INV-${todayISO().replace(/-/g, '')}-XXXX • ${esc(pm.customerName)}</p>
                 </div>
               </div>
 
@@ -2393,10 +2456,13 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                 </label>
                 <label class="px-3 py-1.5 rounded-xl bg-surface-container border border-outline text-xs font-semibold cursor-pointer flex items-center gap-1">
                   <span class="material-symbols-outlined text-[16px]">add_a_photo</span> Upload Foto
-                  <input type="file" accept="image/*" class="hidden" onchange="handleUploadFileToDrive(this, 'produk', url => { document.getElementById('pmFoto').value=url; })" />
+                  <input type="file" accept="image/*" class="hidden" onchange="handleUploadFileToDrive(this, 'produk', url => { document.getElementById('pmFoto').value=url; const pv=document.getElementById('pmFotoPreview'); pv.src=url; pv.classList.remove('hidden'); })" />
                 </label>
               </div>
-              <input id="pmFoto" type="url" value="${esc(d.foto_url)}" placeholder="URL Foto Produk (otomatis terisi setelah upload)" class="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-xs" />
+              <div class="flex items-center gap-2">
+                <img id="pmFotoPreview" src="${esc(d.foto_url || '')}" class="w-12 h-12 rounded-xl object-cover border border-outline-variant shrink-0 ${d.foto_url ? '' : 'hidden'}" />
+                <input id="pmFoto" type="url" value="${esc(d.foto_url)}" oninput="const pv=document.getElementById('pmFotoPreview'); if(this.value){pv.src=this.value; pv.classList.remove('hidden');}else{pv.classList.add('hidden');}" placeholder="URL Foto Produk (otomatis terisi setelah upload)" class="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-xs" />
+              </div>
               <button id="btnSaveProduct" type="submit" class="w-full py-3 rounded-xl bg-primary text-on-primary font-display font-bold text-sm">Simpan Produk</button>
             </form>
           </div>
@@ -2407,7 +2473,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       root.innerHTML = '';
     }
 
-    // Jalankan aplikasi saat DOM siap
     initApp();
   </script>
 </body>
