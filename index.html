@@ -2,10 +2,10 @@
 =========================================================================
 FILE 3: index.html — Frontend SPA (10 Layar Stitch) + PWA (GitHub/Vercel)
 Proyek  : Sistem Hybrid Katalog Digital & POS Kasir UMKM (White-Label)
-Update  : Fix CRUD Edit Produk, Nama Pelanggan di Struk WA, Lightbox Zoom Foto
+Update  : Kategori Dinamis Sesuai Google Sheet + Filter Terlaris & Terbaru
 =========================================================================
 DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
-[F1]  Katalog Pelanggan, Pencarian Instan & Lightbox Zoom Foto Produk
+[F1]  Katalog Pelanggan, Kategori Dinamis per Toko, Filter Terlaris/Terbaru & Zoom Foto
 [F2]  Keranjang & Checkout WhatsApp Hybrid + Proteksi Anti-Double-Click
 [F3]  POS Kasir Responsif (Split-Screen Laptop & Compact HP) + Struk WA Personal
 [F4]  Manajemen Antrean Pesanan (Terima & Selesai / Batalkan)
@@ -120,7 +120,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
   <script>
     /* =====================================================================
-     * KONSTANTA, KATEGORI & STATE GLOBAL SPA
+     * KONSTANTA & STATE GLOBAL SPA
      * ===================================================================== */
     const STORAGE_KEYS = {
       API_URL: 'asix_api_url_v1',
@@ -129,14 +129,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       AUTH: 'asix_auth_session_v1',
       OFFLINE_QUEUE: 'asix_offline_queue_v1'
     };
-
-    const CATEGORIES = [
-      { name: 'Kebersihan & Perawatan Rumah', short: 'Kebersihan', icon: 'cleaning_services' },
-      { name: 'Cairan Pembersih & Pewangi', short: 'Cairan & Wangi', icon: 'water_drop' },
-      { name: 'Peralatan Makan & Minum', short: 'Makan & Minum', icon: 'restaurant' },
-      { name: 'Peralatan Masak & Dapur', short: 'Masak & Dapur', icon: 'skillet' },
-      { name: 'Plastik & Kebutuhan Harian', short: 'Plastik & Harian', icon: 'shopping_bag' }
-    ];
 
     const state = {
       apiUrl: '',
@@ -164,7 +156,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
       searchPublic: '',
       categoryPublic: 'SEMUA',
-      onlyTerlarisPublic: false,
+      publicFilterMode: 'SEMUA', // SEMUA | TERLARIS | TERBARU
       publicCart: [],
       checkoutForm: { nama: '', wa: '', metode: 'Ambil di Toko', catatan: '' },
 
@@ -188,6 +180,55 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     };
 
     /* =====================================================================
+     * KATEGORI DINAMIS & PEMETAAN IKON OTOMATIS (MULTI-TOKO)
+     * ===================================================================== */
+    function formatCategoryLabel(raw) {
+      return String(raw || '')
+        .trim()
+        .replace(/\b\w/g, ch => ch.toUpperCase());
+    }
+
+    function getCategoryIcon(catName) {
+      const s = String(catName || '').toLowerCase();
+      // Kecantikan & Fashion
+      if (s.includes('parfum') || s.includes('wangi')) return 'air';
+      if (s.includes('lipstik') || s.includes('lip')) return 'face_retouching_natural';
+      if (s.includes('skincare') || s.includes('wajah')) return 'spa';
+      if (s.includes('bedak') || s.includes('complexion')) return 'face';
+      if (s.includes('blush') || s.includes('highlighter')) return 'auto_awesome';
+      if (s.includes('mata') || s.includes('alis') || s.includes('makeup')) return 'visibility';
+      if (s.includes('tubuh') || s.includes('rambut') || s.includes('body')) return 'self_improvement';
+      // Rumah Tangga (Toko Asix)
+      if (s.includes('kebersihan') || s.includes('sapu')) return 'cleaning_services';
+      if (s.includes('cairan') || s.includes('pembersih')) return 'water_drop';
+      if (s.includes('makan') || s.includes('minum')) return 'restaurant';
+      if (s.includes('masak') || s.includes('dapur')) return 'skillet';
+      if (s.includes('plastik') || s.includes('harian')) return 'shopping_bag';
+      // Umum
+      if (s.includes('makanan') || s.includes('snack')) return 'fastfood';
+      if (s.includes('minuman') || s.includes('kopi')) return 'local_cafe';
+      if (s.includes('fashion') || s.includes('baju')) return 'checkroom';
+      return 'category';
+    }
+
+    function getDynamicCategories() {
+      const seen = new Map();
+      state.products.forEach(p => {
+        const raw = String(p.kategori || '').trim();
+        if (!raw) return;
+        const key = raw.toLowerCase();
+        if (!seen.has(key)) {
+          seen.set(key, {
+            name: raw,
+            label: formatCategoryLabel(raw),
+            icon: getCategoryIcon(raw)
+          });
+        }
+      });
+      return Array.from(seen.values());
+    }
+
+    /* =====================================================================
      * UTILITAS FORMAT, WARNA TEMA, TOAST & KOMPRESI GAMBAR
      * ===================================================================== */
     function esc(str) {
@@ -203,11 +244,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       const n = Math.round(Number(num) || 0);
       const sign = n < 0 ? '-' : '';
       return sign + 'Rp' + Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    }
-
-    function getCategoryIcon(catName) {
-      const found = CATEGORIES.find(c => c.name === catName);
-      return found ? found.icon : 'inventory_2';
     }
 
     function todayISO() {
@@ -259,9 +295,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       }, 3200);
     }
 
-    /**
-     * [F11] Kompresi gambar di browser via HTML5 Canvas (max-width 800px, quality 0.7, target <150 KB)
-     */
     function compressImageFile(file, maxWidth = 800, initialQuality = 0.7) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -317,7 +350,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     /* =====================================================================
-     * LIGHTBOX ZOOM FOTO PRODUK (RINGAN & RESPONSIF HP)
+     * LIGHTBOX ZOOM FOTO PRODUK
      * ===================================================================== */
     function openZoomProduct(skuId, ev) {
       if (ev) ev.stopPropagation();
@@ -340,7 +373,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         return;
       }
       root.innerHTML = `
-        <div onclick="closeZoomProduct()" class="fixed inset-0 bg-black/80 z-[110] flex items-center justify-center p-4 backdrop-blur-xs">
+        <div onclick="closeZoomProduct()" class="fixed inset-0 bg-black/80 z-[110] flex items-center justify-center p-4">
           <div onclick="event.stopPropagation()" class="w-full max-w-md bg-surface rounded-2xl overflow-hidden shadow-2xl flex flex-col">
             <div class="relative bg-surface-container flex items-center justify-center min-h-[260px] max-h-[65vh] overflow-hidden">
               ${p.foto_url
@@ -357,7 +390,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
                 <span class="text-xs text-on-surface-variant">Stok: <b class="tabular-nums text-on-surface">${p.stok_saat_ini} ${esc(p.satuan_dasar)}</b></span>
               </div>
               <h3 class="font-display font-bold text-lg text-on-surface leading-snug">${esc(p.nama_produk)}</h3>
-              <p class="text-xs text-on-surface-variant">${esc(p.kategori)}</p>
+              <p class="text-xs text-on-surface-variant">${esc(formatCategoryLabel(p.kategori))}</p>
               <div class="flex items-center justify-between mt-2 pt-2 border-t border-outline-variant">
                 <div>
                   <div class="font-display font-bold text-xl text-primary tabular-nums">${fmtRp(p.harga_jual_ecer)}<span class="text-xs font-normal text-on-surface-variant"> /${esc(p.satuan_dasar)}</span></div>
@@ -561,6 +594,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       }
       state.apiUrl = url;
       localStorage.setItem(STORAGE_KEYS.API_URL, url);
+      state.categoryPublic = 'SEMUA';
+      state.categoryPos = 'SEMUA';
       showToast('API terhubung! Memuat data toko...', 'success');
       syncPublicData(false);
     }
@@ -573,6 +608,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       state.apiUrl = '';
       state.user = null;
       state.products = [];
+      state.categoryPublic = 'SEMUA';
+      state.categoryPos = 'SEMUA';
       state.view = 'katalog';
       render();
     }
@@ -694,9 +731,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         });
 
         const lines = [
-          `Halo *${state.settings.nama_toko}*, saya mau pesan:`,
+          `Halo *${state.settings.nama_toko}*, saya *${nama}* mau pesan:`,
           `No. Pesanan: *${res.order_id}*`,
-          `Nama: ${nama}`,
           wa ? `No. WA: ${wa}` : null,
           `Pengambilan: ${metode}`,
           catatan ? `Catatan: ${catatan}` : null,
@@ -970,6 +1006,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
      * AKSI OWNER: CRUD PRODUK, STOK, VOID, PENGELUARAN, PENGATURAN, CSV
      * ===================================================================== */
     function openProductModal(skuId = null) {
+      const cats = getDynamicCategories();
       if (skuId) {
         const p = state.products.find(x => x.sku_id === skuId);
         if (!p) return;
@@ -978,7 +1015,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         state.prodModal = {
           mode: 'create',
           data: {
-            sku_id: '', nama_produk: '', kategori: CATEGORIES[0].name, is_terlaris: false,
+            sku_id: '', nama_produk: '', kategori: cats[0]?.name || 'Umum', is_terlaris: false,
             foto_url: '', satuan_dasar: 'Pcs', harga_modal: 0, harga_jual_ecer: 0,
             satuan_grosir: 'Lusin', isi_per_grosir: 12, harga_jual_grosir: 0,
             stok_saat_ini: 10, stok_minimal: 5
@@ -1020,7 +1057,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       const product = {
         sku_id: document.getElementById('pmSku').value.trim(),
         nama_produk: document.getElementById('pmNama').value.trim(),
-        kategori: document.getElementById('pmKategori').value,
+        kategori: document.getElementById('pmKategori').value.trim() || 'Umum',
         is_terlaris: document.getElementById('pmTerlaris').checked,
         foto_url: document.getElementById('pmFoto').value.trim(),
         satuan_dasar: document.getElementById('pmSatuanDasar').value.trim() || 'Pcs',
@@ -1033,7 +1070,6 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
         stok_minimal: Number(document.getElementById('pmStokMin').value) || 0
       };
 
-      // FIX: mapping mode 'edit' -> operation 'update' sesuai Code.gs
       const apiOperation = state.prodModal.mode === 'edit' ? 'update' : 'create';
 
       try {
@@ -1338,12 +1374,17 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
     function getFilteredPublicProducts() {
       const q = state.searchPublic.trim().toLowerCase();
-      return state.products.filter(p => {
-        if (state.categoryPublic !== 'SEMUA' && p.kategori !== state.categoryPublic) return false;
-        if (state.onlyTerlarisPublic && !p.is_terlaris) return false;
+      let list = state.products.filter(p => {
+        if (state.categoryPublic !== 'SEMUA' && String(p.kategori || '').toLowerCase() !== state.categoryPublic.toLowerCase()) return false;
+        if (state.publicFilterMode === 'TERLARIS' && !p.is_terlaris) return false;
         if (q && !p.nama_produk.toLowerCase().includes(q) && !p.sku_id.toLowerCase().includes(q)) return false;
         return true;
       });
+
+      if (state.publicFilterMode === 'TERBARU') {
+        list = list.slice().reverse();
+      }
+      return list;
     }
 
     function renderKatalogProductCards() {
@@ -1351,7 +1392,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       if (filtered.length === 0) {
         return `<div class="col-span-2 text-center py-10 text-on-surface-variant text-sm">Produk tidak ditemukan.</div>`;
       }
-      return filtered.slice(0, 60).map(p => `
+      return filtered.slice(0, 80).map(p => `
         <div class="bg-surface-container rounded-2xl p-3 flex flex-col justify-between border border-outline-variant/60">
           <div>
             <div onclick="openZoomProduct('${esc(p.sku_id)}', event)" class="cursor-pointer aspect-square rounded-xl bg-surface flex items-center justify-center overflow-hidden relative group">
@@ -1389,28 +1430,50 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     function renderKatalogView() {
+      const cats = getDynamicCategories();
       const count = getFilteredPublicProducts().length;
+      const activeCatLabel = state.categoryPublic === 'SEMUA' ? 'Semua Produk' : formatCategoryLabel(state.categoryPublic);
+      const sectionTitle = state.publicFilterMode === 'TERLARIS'
+        ? `Produk Terlaris${state.categoryPublic !== 'SEMUA' ? ' • ' + activeCatLabel : ''}`
+        : state.publicFilterMode === 'TERBARU'
+          ? `Produk Terbaru${state.categoryPublic !== 'SEMUA' ? ' • ' + activeCatLabel : ''}`
+          : activeCatLabel;
+
       return `
         <div class="flex flex-col gap-4">
           <div class="bg-surface-container rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 border border-outline-variant/60">
             <span class="material-symbols-outlined text-on-surface-variant text-[20px]">search</span>
-            <input type="text" value="${esc(state.searchPublic)}" oninput="onPublicSearchInput(this.value)" placeholder="Cari sabun, pel, plastik..." class="bg-transparent w-full text-sm focus:outline-none" />
-            <button onclick="state.onlyTerlarisPublic=!state.onlyTerlarisPublic; render();" title="Filter Terlaris" class="p-1.5 rounded-lg ${state.onlyTerlarisPublic ? 'bg-primary text-on-primary' : 'text-on-surface-variant'}">
-              <span class="material-symbols-outlined text-[18px]">tune</span>
-            </button>
+            <input type="text" value="${esc(state.searchPublic)}" oninput="onPublicSearchInput(this.value)" placeholder="Cari nama produk atau kode SKU..." class="bg-transparent w-full text-sm focus:outline-none" />
           </div>
 
-          <div class="grid grid-cols-3 gap-2.5">
-            <button onclick="state.categoryPublic='SEMUA'; render();" class="rounded-xl p-2.5 flex flex-col items-center gap-1 border text-center transition ${state.categoryPublic === 'SEMUA' ? 'bg-primary text-on-primary border-primary font-semibold' : 'bg-primary-container text-on-primary-container border-transparent'}">
+          <!-- Kategori Dinamis Sesuai Google Sheet Toko -->
+          <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+            <button onclick="state.categoryPublic='SEMUA'; render();" class="min-w-[82px] shrink-0 rounded-xl p-2.5 flex flex-col items-center gap-1 border text-center transition ${state.categoryPublic === 'SEMUA' ? 'bg-primary text-on-primary border-primary font-semibold' : 'bg-primary-container text-on-primary-container border-transparent'}">
               <span class="material-symbols-outlined text-[22px]">apps</span>
               <span class="text-[11px] leading-tight">Semua</span>
             </button>
-            ${CATEGORIES.map(c => {
-              const active = state.categoryPublic === c.name;
+            ${cats.map(c => {
+              const active = state.categoryPublic.toLowerCase() === c.name.toLowerCase();
               return `
-                <button onclick="state.categoryPublic='${esc(c.name)}'; render();" class="rounded-xl p-2.5 flex flex-col items-center gap-1 border text-center transition ${active ? 'bg-primary text-on-primary border-primary font-semibold' : 'bg-primary-container text-on-primary-container border-transparent'}">
+                <button onclick="state.categoryPublic='${esc(c.name)}'; render();" class="min-w-[88px] max-w-[110px] shrink-0 rounded-xl p-2.5 flex flex-col items-center gap-1 border text-center transition ${active ? 'bg-primary text-on-primary border-primary font-semibold' : 'bg-primary-container text-on-primary-container border-transparent'}">
                   <span class="material-symbols-outlined text-[22px]">${c.icon}</span>
-                  <span class="text-[11px] leading-tight">${esc(c.short)}</span>
+                  <span class="text-[11px] leading-tight line-clamp-2">${esc(c.label)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Filter Cepat: Semua / Terlaris / Terbaru -->
+          <div class="flex items-center gap-2">
+            ${[
+              { id: 'SEMUA', icon: 'grid_view', label: 'Semua' },
+              { id: 'TERLARIS', icon: 'local_fire_department', label: 'Terlaris' },
+              { id: 'TERBARU', icon: 'new_releases', label: 'Terbaru' }
+            ].map(f => {
+              const active = state.publicFilterMode === f.id;
+              return `
+                <button onclick="state.publicFilterMode='${f.id}'; render();" class="px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 border transition ${active ? 'bg-secondary text-on-secondary border-secondary' : 'bg-surface-container text-on-surface-variant border-outline-variant'}">
+                  <span class="material-symbols-outlined text-[15px]">${f.icon}</span> ${f.label}
                 </button>
               `;
             }).join('')}
@@ -1418,7 +1481,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
           <div class="bg-primary-container rounded-2xl p-4 flex items-center justify-between gap-3">
             <div>
-              <h2 class="font-display font-bold text-base text-on-primary-container">Beli Lusinan Lebih Murah</h2>
+              <h2 class="font-display font-bold text-base text-on-primary-container">Beli Grosir Lebih Murah</h2>
               <p class="text-xs text-on-primary-container/80 mt-0.5">Pilih satuan grosir di keranjang untuk harga lebih hemat.</p>
             </div>
             <button onclick="state.view='keranjang'; render();" class="px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold shrink-0">Pesan Sekarang</button>
@@ -1426,8 +1489,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
 
           <div>
             <div class="flex items-center justify-between mb-2.5">
-              <h2 class="font-display font-bold text-base text-on-surface">${state.onlyTerlarisPublic ? 'Produk Terlaris' : (state.categoryPublic === 'SEMUA' ? 'Semua Produk' : esc(state.categoryPublic))}</h2>
-              <span id="katalogCount" class="text-xs text-on-surface-variant tabular-nums">${count} produk</span>
+              <h2 class="font-display font-bold text-base text-on-surface truncate pr-2">${esc(sectionTitle)}</h2>
+              <span id="katalogCount" class="text-xs text-on-surface-variant tabular-nums shrink-0">${count} produk</span>
             </div>
             <div id="katalogGrid" class="grid grid-cols-2 gap-3">${renderKatalogProductCards()}</div>
           </div>
@@ -1609,7 +1672,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     function getFilteredPosProducts() {
       const q = state.searchPos.trim().toLowerCase();
       return state.products.filter(p => {
-        if (state.categoryPos !== 'SEMUA' && p.kategori !== state.categoryPos) return false;
+        if (state.categoryPos !== 'SEMUA' && String(p.kategori || '').toLowerCase() !== state.categoryPos.toLowerCase()) return false;
         if (q && !p.nama_produk.toLowerCase().includes(q) && !p.sku_id.toLowerCase().includes(q)) return false;
         return true;
       });
@@ -1716,6 +1779,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     function renderPosView() {
+      const cats = getDynamicCategories();
       const { detailed, total, totalQty } = calcCartItems(state.posCart);
       return `
         <div class="hidden lg:grid lg:grid-cols-12 lg:gap-4 lg:p-6 min-h-[calc(100vh-64px)]">
@@ -1726,8 +1790,8 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
             </div>
             <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               <button onclick="state.categoryPos='SEMUA'; render();" class="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 ${state.categoryPos === 'SEMUA' ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'}">Semua</button>
-              ${CATEGORIES.map(c => `
-                <button onclick="state.categoryPos='${esc(c.name)}'; render();" class="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 ${state.categoryPos === c.name ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'}">${esc(c.short)}</button>
+              ${cats.map(c => `
+                <button onclick="state.categoryPos='${esc(c.name)}'; render();" class="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 ${state.categoryPos.toLowerCase() === c.name.toLowerCase() ? 'bg-secondary text-on-secondary' : 'bg-surface-container text-on-surface-variant'}">${esc(c.label)}</button>
               `).join('')}
             </div>
             <div id="posDesktopGrid" class="grid grid-cols-2 xl:grid-cols-3 gap-3 overflow-y-auto">${renderPosDesktopCards()}</div>
@@ -1990,7 +2054,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     function renderOwnerProdukRows() {
       const q = state.ownerProdSearch.trim().toLowerCase();
       const filtered = state.products.filter(p => {
-        if (state.ownerProdCategory !== 'SEMUA' && p.kategori !== state.ownerProdCategory) return false;
+        if (state.ownerProdCategory !== 'SEMUA' && String(p.kategori || '').toLowerCase() !== state.ownerProdCategory.toLowerCase()) return false;
         if (q && !p.nama_produk.toLowerCase().includes(q) && !p.sku_id.toLowerCase().includes(q)) return false;
         return true;
       });
@@ -2005,7 +2069,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               </div>
               <div>
                 <div class="font-semibold text-sm">${esc(p.nama_produk)}</div>
-                <div class="text-[11px] text-on-surface-variant">${esc(p.kategori)} ${p.is_terlaris ? '• <span class="text-primary font-bold">Terlaris</span>' : ''}</div>
+                <div class="text-[11px] text-on-surface-variant">${esc(formatCategoryLabel(p.kategori))} ${p.is_terlaris ? '• <span class="text-primary font-bold">Terlaris</span>' : ''}</div>
               </div>
             </div>
           </td>
@@ -2028,6 +2092,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
     }
 
     function renderOwnerProdukView() {
+      const cats = getDynamicCategories();
       return `
         <div class="flex flex-col gap-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -2035,7 +2100,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               <input type="text" value="${esc(state.ownerProdSearch)}" oninput="onOwnerProdSearch(this.value)" placeholder="Cari SKU atau nama produk..." class="px-3.5 py-2.5 rounded-xl bg-surface border border-outline text-sm w-full sm:w-72" />
               <select onchange="state.ownerProdCategory=this.value; render();" class="px-3 py-2.5 rounded-xl bg-surface border border-outline text-sm">
                 <option value="SEMUA">Semua Kategori</option>
-                ${CATEGORIES.map(c => `<option value="${esc(c.name)}" ${state.ownerProdCategory === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+                ${cats.map(c => `<option value="${esc(c.name)}" ${state.ownerProdCategory.toLowerCase() === c.name.toLowerCase() ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
               </select>
             </div>
             <button onclick="openProductModal(null)" class="px-4 py-2.5 rounded-xl bg-primary text-on-primary font-bold text-sm flex items-center gap-1.5">
@@ -2243,6 +2308,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               <div class="flex flex-wrap items-center gap-2">
                 ${[
                   { name: 'Oranye Toko Asix', hex: '#FF6B00' },
+                  { name: 'Biru Elegan', hex: '#1D4ED8' },
                   { name: 'Hijau Segar', hex: '#16A34A' },
                   { name: 'Hitam Minimal', hex: '#1E1E1E' }
                 ].map(p => `
@@ -2413,6 +2479,7 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
       if (state.prodModal) {
         const d = state.prodModal.data;
         const isEdit = state.prodModal.mode === 'edit';
+        const cats = getDynamicCategories();
         root.innerHTML = `
           <div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
             <form onsubmit="submitProductForm(event)" class="w-full max-w-lg bg-surface rounded-2xl p-5 flex flex-col gap-3 max-h-[90vh] overflow-y-auto">
@@ -2423,13 +2490,14 @@ DAFTAR FITUR YANG DIDUKUNG OLEH FILE INI:
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="text-xs text-on-surface-variant">Kode SKU (Kosong = Otomatis)</label>
-                  <input id="pmSku" type="text" ${isEdit ? 'readonly' : ''} value="${esc(d.sku_id)}" placeholder="SKU-251" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-sm font-mono" />
+                  <input id="pmSku" type="text" ${isEdit ? 'readonly' : ''} value="${esc(d.sku_id)}" placeholder="SKU-101" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-sm font-mono" />
                 </div>
                 <div>
-                  <label class="text-xs text-on-surface-variant">Kategori</label>
-                  <select id="pmKategori" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-sm">
-                    ${CATEGORIES.map(c => `<option value="${esc(c.name)}" ${d.kategori === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
-                  </select>
+                  <label class="text-xs text-on-surface-variant">Kategori (Pilih / Ketik Baru)</label>
+                  <input id="pmKategori" list="categorySuggestions" type="text" required value="${esc(d.kategori)}" class="mt-1 w-full px-3 py-2 rounded-xl bg-surface-container border border-outline text-sm" />
+                  <datalist id="categorySuggestions">
+                    ${cats.map(c => `<option value="${esc(c.name)}"></option>`).join('')}
+                  </datalist>
                 </div>
               </div>
               <div>
