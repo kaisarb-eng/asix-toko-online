@@ -5,10 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Katalog Digital &amp; POS Kasir UMKM</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/x-icon" href="./favicon.ico" />
-  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
-  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png" />
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link id="appFavicon" rel="icon" type="image/png" href="./favicon-32x32.png" />
+  <link id="appAppleIcon" rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <meta name="theme-color" content="#FF6B00" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -21,14 +19,29 @@
       --color-on-primary: #FFFFFF;
       --color-primary-container: #FFF0E5;
       --color-on-primary-container: #9A3412;
+      --sidebar-w: 248px;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
       background-color: #F8FAFC;
+      background-image:
+        radial-gradient(at 0% 0%, var(--color-primary-container) 0px, transparent 42%),
+        radial-gradient(at 100% 100%, #EEF2FF 0px, transparent 45%);
+      background-attachment: fixed;
       color: #0F172A;
       margin: 0;
       padding-bottom: 84px;
+    }
+    @media (min-width: 768px) {
+      body {
+        padding-bottom: 24px;
+        padding-left: var(--sidebar-w);
+        transition: padding-left 0.25s ease;
+      }
+      body.sidebar-collapsed {
+        --sidebar-w: 78px;
+      }
     }
     .material-symbols-rounded {
       font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
@@ -41,6 +54,19 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+    /* Selective Frosted Glassmorphism */
+    .glass-surface {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    /* Desktop Collapsible Sidebar */
+    .desktop-sidebar {
+      width: var(--sidebar-w);
+      transition: width 0.25s ease;
+    }
+
     /* Running Text Marquee */
     @keyframes marqueeScroll {
       0% { transform: translateX(100%); }
@@ -49,6 +75,7 @@
     .marquee-track {
       display: inline-block;
       white-space: nowrap;
+      will-change: transform;
       animation: marqueeScroll 22s linear infinite;
     }
     .marquee-wrap:hover .marquee-track {
@@ -152,6 +179,8 @@ var PRESET_THEMES = [
 
 var state = {
   apiUrl: '',
+  onboardingMode: 'URL', // URL | ID
+  sidebarCollapsed: localStorage.getItem('asix_sidebar_collapsed') === '1',
   loading: false,
   tab: 'katalog', // katalog | keranjang | info | pos | antrean | produk | laporan | pengaturan
   storeConfig: {
@@ -164,7 +193,8 @@ var state = {
     info_rekening: '',
     warna_utama: '#FF6B00',
     jam_buka: 'Setiap Hari 07.30 - 21.00 WIB',
-    pengumuman: ''
+    pengumuman: '',
+    lokasi_maps: ''
   },
   products: [],
   cart: [],
@@ -208,7 +238,7 @@ var state = {
 };
 
 // ============================================================================
-// UTILITAS TEMA, FORMAT & KATEGORI DINAMIS
+// UTILITAS TEMA, FAVICON DINAMIS, MAPS, QR & FORMAT
 // ============================================================================
 function applyThemeColor(hex) {
   if (!hex || !/^#[0-9A-Fa-f]{6}$/.test(hex)) hex = '#FF6B00';
@@ -241,6 +271,32 @@ function applyThemeColor(hex) {
   if (metaTheme) metaTheme.setAttribute('content', hex);
 }
 
+function updateDynamicFavicon(logoUrl) {
+  if (!logoUrl) return;
+  var fav = document.getElementById('appFavicon');
+  var apple = document.getElementById('appAppleIcon');
+  if (fav) fav.href = logoUrl;
+  if (apple) apple.href = logoUrl;
+}
+
+function toggleDesktopSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  localStorage.setItem('asix_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
+  syncSidebarBodyClass();
+  render();
+}
+
+function syncSidebarBodyClass() {
+  if (!state.apiUrl) {
+    document.body.classList.remove('sidebar-collapsed');
+    document.body.style.paddingLeft = '0px';
+    return;
+  }
+  document.body.style.paddingLeft = '';
+  if (state.sidebarCollapsed) document.body.classList.add('sidebar-collapsed');
+  else document.body.classList.remove('sidebar-collapsed');
+}
+
 function formatRp(num) {
   return 'Rp' + Number(num || 0).toLocaleString('id-ID');
 }
@@ -262,6 +318,77 @@ function cleanWaNumber(wa) {
   var s = String(wa || '').replace(/\D/g, '');
   if (s.indexOf('0') === 0) s = '62' + s.slice(1);
   return s;
+}
+
+function normalizeGasApiInput(raw) {
+  var val = String(raw || '').trim();
+  if (!val) return '';
+  if (val.indexOf('http://') === 0 || val.indexOf('https://') === 0) {
+    return val;
+  }
+  // Jika user menempel ID Deployment saja (misal: AKfycb...)
+  var cleanId = val.replace(/[^A-Za-z0-9_-]/g, '');
+  if (cleanId.length >= 20) {
+    return 'https://script.google.com/macros/s/' + cleanId + '/exec';
+  }
+  return '';
+}
+
+function getStoreShareLink() {
+  return window.location.origin + window.location.pathname + '?api=' + encodeURIComponent(state.apiUrl);
+}
+
+function getStoreQrImageUrl(size) {
+  var s = size || 260;
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=' + s + 'x' + s + '&margin=10&data=' + encodeURIComponent(getStoreShareLink());
+}
+
+function buildMapsUrls(lokasiInput, alamatFallback, namaToko) {
+  var raw = String(lokasiInput || '').trim();
+  var fallbackQuery = [namaToko, alamatFallback].filter(Boolean).join(' ');
+
+  if (!raw) {
+    if (!fallbackQuery) return { embedUrl: '', navUrl: '' };
+    var qEnc = encodeURIComponent(fallbackQuery);
+    return {
+      embedUrl: 'https://maps.google.com/maps?q=' + qEnc + '&t=&z=16&ie=UTF8&iwloc=&output=embed',
+      navUrl: 'https://www.google.com/maps/search/?api=1&query=' + qEnc
+    };
+  }
+
+  // Jika input adalah koordinat lat,lng (contoh: -8.6500, 115.2167)
+  var coordMatch = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (coordMatch) {
+    var coords = coordMatch[1] + ',' + coordMatch[2];
+    return {
+      embedUrl: 'https://maps.google.com/maps?q=' + encodeURIComponent(coords) + '&t=&z=16&ie=UTF8&iwloc=&output=embed',
+      navUrl: 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(coords)
+    };
+  }
+
+  // Jika input berupa URL Google Maps
+  if (raw.indexOf('http://') === 0 || raw.indexOf('https://') === 0) {
+    var atCoord = raw.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (atCoord) {
+      var c2 = atCoord[1] + ',' + atCoord[2];
+      return {
+        embedUrl: 'https://maps.google.com/maps?q=' + encodeURIComponent(c2) + '&t=&z=16&ie=UTF8&iwloc=&output=embed',
+        navUrl: raw
+      };
+    }
+    var qFallback = encodeURIComponent(fallbackQuery || raw);
+    return {
+      embedUrl: 'https://maps.google.com/maps?q=' + qFallback + '&t=&z=16&ie=UTF8&iwloc=&output=embed',
+      navUrl: raw
+    };
+  }
+
+  // Jika input berupa teks alamat/tempat khusus
+  var enc = encodeURIComponent(raw);
+  return {
+    embedUrl: 'https://maps.google.com/maps?q=' + enc + '&t=&z=16&ie=UTF8&iwloc=&output=embed',
+    navUrl: 'https://www.google.com/maps/search/?api=1&query=' + enc
+  };
 }
 
 function showToast(msg, type) {
@@ -334,15 +461,28 @@ function toggleLoginPinVis() {
   }
 }
 
+function getAsixBrandingFooterHtml() {
+  return '<div class="pt-4 pb-2 text-center">' +
+    '<a href="https://wa.me/6285113148357?text=' + encodeURIComponent('Halo Asix Studio, saya tertarik membuat aplikasi toko online sendiri.') + '" target="_blank" ' +
+      'class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/80 border border-slate-200/80 text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:border-slate-300 shadow-sm transition">' +
+      '<span class="material-symbols-rounded text-sm text-primary">verified</span>' +
+      '<span>Support by <b class="text-slate-700">Asix Studio</b> &ndash; 0851-1314-8357</span>' +
+    '</a>' +
+  '</div>';
+}
+
 // ============================================================================
 // INISIALISASI & KONEKSI API GAS
 // ============================================================================
 function initApp() {
   var params = new URLSearchParams(window.location.search);
   var urlApi = params.get('api');
-  if (urlApi && urlApi.indexOf('http') === 0) {
-    localStorage.setItem('asix_api_url', urlApi.trim());
-    state.apiUrl = urlApi.trim();
+  if (urlApi) {
+    var normalized = normalizeGasApiInput(urlApi);
+    if (normalized) {
+      localStorage.setItem('asix_api_url', normalized);
+      state.apiUrl = normalized;
+    }
   } else {
     state.apiUrl = localStorage.getItem('asix_api_url') || '';
   }
@@ -362,6 +502,8 @@ function initApp() {
     render();
   });
 
+  syncSidebarBodyClass();
+
   if (!state.apiUrl) {
     render();
     return;
@@ -374,6 +516,7 @@ function initApp() {
     if (cachedCfg) {
       state.storeConfig = cachedCfg;
       applyThemeColor(cachedCfg.warna_utama);
+      updateDynamicFavicon(cachedCfg.logo_url);
     }
     if (cachedProd) state.products = cachedProd;
   } catch (e) {}
@@ -388,25 +531,28 @@ function initApp() {
 
 function saveApiConnection(e) {
   e.preventDefault();
-  var val = document.getElementById('onboardingApiInput').value.trim();
-  if (!val || val.indexOf('script.google.com') === -1) {
-    showToast('Masukkan URL Web App Google Apps Script (/exec) yang valid!', 'error');
+  var raw = document.getElementById('onboardingApiInput').value.trim();
+  var finalUrl = normalizeGasApiInput(raw);
+  if (!finalUrl || finalUrl.indexOf('script.google.com') === -1) {
+    showToast('Masukkan Full Link URL Apps Script (/exec) atau ID Deployment (AKfycb...) yang valid!', 'error');
     return;
   }
-  localStorage.setItem('asix_api_url', val);
-  state.apiUrl = val;
+  localStorage.setItem('asix_api_url', finalUrl);
+  state.apiUrl = finalUrl;
   state.user = null;
   localStorage.removeItem('asix_user');
+  syncSidebarBodyClass();
   fetchInitialData(false);
 }
 
 function resetApiConnection() {
-  if (!confirm('Ganti koneksi URL API Toko? Data keranjang lokal akan direset.')) return;
+  if (!confirm('Ganti koneksi URL API Toko? Sesi kasir/owner akan keluar dan data keranjang lokal direset.')) return;
   localStorage.removeItem('asix_api_url');
   localStorage.removeItem('asix_user');
   state.apiUrl = '';
   state.user = null;
   state.products = [];
+  syncSidebarBodyClass();
   render();
 }
 
@@ -420,6 +566,7 @@ async function fetchInitialData(silent) {
       state.storeConfig = data.config || state.storeConfig;
       state.products = data.products || [];
       applyThemeColor(state.storeConfig.warna_utama);
+      updateDynamicFavicon(state.storeConfig.logo_url);
       document.title = state.storeConfig.nama_toko || 'Katalog & POS';
       localStorage.setItem('asix_config_' + state.apiUrl, JSON.stringify(state.storeConfig));
       localStorage.setItem('asix_products_' + state.apiUrl, JSON.stringify(state.products));
@@ -555,16 +702,18 @@ function addToCart(skuId) {
 
 function updateCartBadgeOnly() {
   var count = state.cart.reduce(function (s, i) { return s + i.qty; }, 0);
-  var badge = document.getElementById('navBadgeKeranjang');
-  if (badge) {
-    var val = count || (state.pendingTracker.length ? '!' : '');
-    if (val) {
-      badge.textContent = val;
-      badge.classList.remove('hidden');
-    } else {
-      badge.classList.add('hidden');
+  var val = count || (state.pendingTracker.length ? '!' : '');
+  ['navBadgeKeranjang', 'sideBadgeKeranjang'].forEach(function (id) {
+    var badge = document.getElementById(id);
+    if (badge) {
+      if (val) {
+        badge.textContent = val;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
     }
-  }
+  });
 }
 
 function toggleCartUnit(idx) {
@@ -843,7 +992,6 @@ function resetPosAfterPay() {
   updatePosCartPanel();
 }
 
-// Modal khusus untuk memproses Antrean Pesanan Web (Tab Antrean)
 function openPosPayModal(pendingOrder) {
   var items = JSON.parse(pendingOrder.items_json || '[]');
   if (items.length === 0) return showToast('Item pesanan kosong.', 'info');
@@ -1219,6 +1367,39 @@ function printThermal58() {
   win.document.close();
 }
 
+function printStoreQrPoster() {
+  var cfg = state.storeConfig;
+  var qrUrl = getStoreQrImageUrl(360);
+  var storeUrl = getStoreShareLink();
+  var win = window.open('', '_blank', 'width=480,height=660');
+  if (!win) return showToast('Izinkan popup browser untuk mencetak QR Toko.', 'error');
+  win.document.write(
+    '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>QR Toko - ' + escapeHtml(cfg.nama_toko) + '</title>' +
+    '<style>' +
+      'body { font-family: Arial, Helvetica, sans-serif; text-align: center; padding: 28px 20px; color: #0f172a; }' +
+      '.card { border: 2px solid #0f172a; border-radius: 24px; padding: 28px 20px; max-width: 360px; margin: 0 auto; }' +
+      '.logo { width: 64px; height: 64px; object-fit: cover; border-radius: 16px; margin-bottom: 10px; }' +
+      'h1 { margin: 0; font-size: 20px; text-transform: uppercase; }' +
+      '.tag { font-size: 12px; color: #64748b; margin: 4px 0 16px; }' +
+      '.qr { width: 250px; height: 250px; border: 1px solid #cbd5e1; border-radius: 16px; padding: 10px; }' +
+      '.cta { margin-top: 14px; font-weight: bold; font-size: 14px; }' +
+      '.sub { font-size: 11px; color: #475569; margin-top: 4px; word-break: break-all; }' +
+      '.foot { margin-top: 18px; font-size: 10px; color: #94a3b8; }' +
+    '</style></head><body>' +
+      '<div class="card">' +
+        (cfg.logo_url ? '<img class="logo" src="' + escapeHtml(cfg.logo_url) + '" />' : '') +
+        '<h1>' + escapeHtml(cfg.nama_toko) + '</h1>' +
+        '<div class="tag">' + escapeHtml(cfg.tagline || cfg.alamat || '') + '</div>' +
+        '<img class="qr" src="' + escapeHtml(qrUrl) + '" onload="setTimeout(function(){ window.print(); }, 350);" />' +
+        '<div class="cta">SCAN QR UNTUK LIHAT KATALOG &amp; ORDER</div>' +
+        '<div class="sub">' + escapeHtml(storeUrl) + '</div>' +
+        '<div class="foot">Support by Asix Studio &ndash; 0851-1314-8357</div>' +
+      '</div>' +
+    '</body></html>'
+  );
+  win.document.close();
+}
+
 async function cancelPendingOrder(orderId) {
   if (!confirm('Batalkan pesanan ' + orderId + '?')) return;
   try {
@@ -1240,7 +1421,7 @@ async function cancelPendingOrder(orderId) {
 }
 
 // ============================================================================
-// MASTER PRODUK CRUD & UPLOAD GAMBAR (<150 KB)
+// MASTER PRODUK CRUD, TEMPLATE/IMPORT CSV & UPLOAD GAMBAR (<150 KB)
 // ============================================================================
 function compressImageToBase64(file) {
   return new Promise(function (resolve, reject) {
@@ -1296,6 +1477,119 @@ async function handleImageUploadInput(fileInput, targetInputId, previewImgId) {
   } catch (e) {
     showToast('Error upload gambar.', 'error');
   }
+}
+
+function downloadProductCsvTemplate() {
+  var rows = [
+    ['sku_id', 'nama_produk', 'kategori', 'is_terlaris', 'foto_url', 'satuan_dasar', 'harga_modal', 'harga_jual_ecer', 'satuan_grosir', 'isi_per_grosir', 'harga_jual_grosir', 'stok_saat_ini', 'stok_minimal'],
+    ['', 'Contoh Produk Baru 1', 'Kategori Umum', 'TRUE', '', 'Pcs', '10000', '15000', 'Lusin', '12', '165000', '50', '5'],
+    ['', 'Contoh Produk Baru 2', 'Minuman', 'FALSE', '', 'Botol', '3500', '5000', 'Dus', '24', '110000', '100', '10']
+  ];
+  var csv = rows.map(function (r) {
+    return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(',');
+  }).join('\n');
+  var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'template_import_produk.csv';
+  a.click();
+}
+
+function parseCsvLine(line, delimiter) {
+  var result = [];
+  var cur = '';
+  var inQuotes = false;
+  for (var i = 0; i < line.length; i++) {
+    var ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      result.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  result.push(cur.trim());
+  return result;
+}
+
+async function handleImportProductsCsv(inputEl) {
+  var file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  inputEl.value = '';
+
+  var reader = new FileReader();
+  reader.onload = async function (ev) {
+    var text = String(ev.target.result || '').replace(/^\uFEFF/, '');
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+    if (lines.length < 2) {
+      showToast('File CSV kosong atau hanya berisi header.', 'error');
+      return;
+    }
+
+    var delimiter = (lines[0].split(';').length > lines[0].split(',').length) ? ';' : ',';
+    var headers = parseCsvLine(lines[0], delimiter).map(function (h) { return h.toLowerCase().trim(); });
+
+    var products = [];
+    for (var i = 1; i < lines.length; i++) {
+      var cols = parseCsvLine(lines[i], delimiter);
+      var obj = {};
+      for (var c = 0; c < headers.length; c++) {
+        obj[headers[c]] = cols[c] !== undefined ? cols[c] : '';
+      }
+      var nama = obj.nama_produk || obj.nama || '';
+      if (!nama) continue;
+      products.push({
+        sku_id: obj.sku_id || obj.sku || '',
+        nama_produk: nama,
+        kategori: obj.kategori || 'Lainnya',
+        is_terlaris: obj.is_terlaris || 'FALSE',
+        foto_url: obj.foto_url || '',
+        satuan_dasar: obj.satuan_dasar || 'Pcs',
+        harga_modal: Number(String(obj.harga_modal || 0).replace(/[^\d.-]/g, '')) || 0,
+        harga_jual_ecer: Number(String(obj.harga_jual_ecer || 0).replace(/[^\d.-]/g, '')) || 0,
+        satuan_grosir: obj.satuan_grosir || '',
+        isi_per_grosir: Number(String(obj.isi_per_grosir || 1).replace(/[^\d.-]/g, '')) || 1,
+        harga_jual_grosir: Number(String(obj.harga_jual_grosir || 0).replace(/[^\d.-]/g, '')) || 0,
+        stok_saat_ini: Number(String(obj.stok_saat_ini || 0).replace(/[^\d.-]/g, '')) || 0,
+        stok_minimal: Number(String(obj.stok_minimal || 5).replace(/[^\d.-]/g, '')) || 5
+      });
+    }
+
+    if (products.length === 0) {
+      showToast('Tidak ada baris produk valid yang terbaca.', 'error');
+      return;
+    }
+
+    showToast('Mengimport ' + products.length + ' produk...', 'info');
+    try {
+      var res = await fetch(state.apiUrl, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'importProducts',
+          username: state.user.username,
+          pin_password: state.user.pin_password,
+          products: products
+        })
+      });
+      var d = await res.json();
+      if (d.success) {
+        showToast(d.message, 'success');
+        await fetchAdminData(true);
+      } else {
+        showToast(d.message || 'Gagal import produk.', 'error');
+      }
+    } catch (err) {
+      showToast('Gagal terhubung ke server saat import CSV.', 'error');
+    }
+  };
+  reader.readAsText(file);
 }
 
 function openProductModal(skuId) {
@@ -1551,8 +1845,20 @@ async function voidTrx(noNota) {
 }
 
 // ============================================================================
-// PENGATURAN WHITE-LABEL & GANTI PIN (KHUSUS OWNER)
+// PENGATURAN WHITE-LABEL, LOKASI MAPS, JAM BUKA, PENGUMUMAN & GANTI PIN (OWNER)
 // ============================================================================
+function previewOwnerMapsNav() {
+  var lok = document.getElementById('setLokasiMaps') ? document.getElementById('setLokasiMaps').value.trim() : state.storeConfig.lokasi_maps;
+  var alm = document.getElementById('setAlamat') ? document.getElementById('setAlamat').value.trim() : state.storeConfig.alamat;
+  var nm = document.getElementById('setNama') ? document.getElementById('setNama').value.trim() : state.storeConfig.nama_toko;
+  var urls = buildMapsUrls(lok, alm, nm);
+  if (!urls.navUrl) {
+    showToast('Isi alamat atau koordinat lokasi toko terlebih dahulu.', 'info');
+    return;
+  }
+  window.open(urls.navUrl, '_blank');
+}
+
 async function saveStoreSettings(e) {
   e.preventDefault();
   var btn = document.getElementById('btnSaveSettings');
@@ -1562,6 +1868,7 @@ async function saveStoreSettings(e) {
     nama_toko: document.getElementById('setNama').value.trim(),
     tagline: document.getElementById('setTagline').value.trim(),
     alamat: document.getElementById('setAlamat').value.trim(),
+    lokasi_maps: document.getElementById('setLokasiMaps').value.trim(),
     no_wa: document.getElementById('setWa').value.trim(),
     jam_buka: document.getElementById('setJamBuka').value.trim(),
     pengumuman: document.getElementById('setPengumuman').value.trim(),
@@ -1585,6 +1892,8 @@ async function saveStoreSettings(e) {
     if (d.success) {
       state.storeConfig = settings;
       applyThemeColor(settings.warna_utama);
+      updateDynamicFavicon(settings.logo_url);
+      document.title = settings.nama_toko || 'Katalog & POS';
       localStorage.setItem('asix_config_' + state.apiUrl, JSON.stringify(settings));
       showToast('Pengaturan toko disimpan!', 'success');
       render();
@@ -1645,7 +1954,7 @@ function selectPresetTheme(hex) {
 }
 
 function copyClientLink() {
-  var link = window.location.origin + window.location.pathname + '?api=' + encodeURIComponent(state.apiUrl);
+  var link = getStoreShareLink();
   navigator.clipboard.writeText(link).then(function () {
     showToast('Link toko berhasil disalin!', 'success');
   });
@@ -1656,27 +1965,45 @@ function copyClientLink() {
 // ============================================================================
 function render() {
   var app = document.getElementById('app');
+  syncSidebarBodyClass();
 
-  // 1. HALAMAN AWAL (ONBOARDING JIKA BELUM ADA API URL)
+  // 1. HALAMAN AWAL (ONBOARDING FLEKSIBEL: FULL URL ATAU DEPLOYMENT ID)
   if (!state.apiUrl) {
+    var isIdMode = state.onboardingMode === 'ID';
     app.innerHTML =
       '<div class="min-h-screen flex items-center justify-center p-5">' +
-        '<div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-slate-100">' +
+        '<div class="glass-surface rounded-3xl max-w-md w-full p-6 shadow-xl border border-white/80">' +
+          '<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-soft text-[11px] font-extrabold mb-3">' +
+            '<span class="material-symbols-rounded text-sm">auto_awesome</span><span>Asix Studio</span>' +
+          '</div>' +
           '<div class="flex items-center gap-3 mb-4">' +
-            '<img src="./logo-header.png" onerror="this.style.display=\'none\'" class="w-12 h-12 rounded-2xl object-cover border" />' +
+            '<img src="./logo-header.png" onerror="this.style.display=\'none\'" class="w-12 h-12 rounded-2xl object-cover border border-slate-200 bg-white shrink-0" />' +
             '<div>' +
-              '<h1 class="font-extrabold text-lg text-slate-900">Buat toko onlinemu sendiri</h1>' +
+              '<h1 class="font-extrabold text-lg text-slate-900 leading-tight">Buat toko onlinemu sendiri</h1>' +
               '<p class="text-xs text-slate-500">Sistem Hybrid Katalog Digital &amp; POS Kasir UMKM</p>' +
             '</div>' +
           '</div>' +
-          '<p class="text-sm text-slate-600 mb-4">Tempel link dari team asix untuk mulai membuat toko anda sendiri</p>' +
+          '<p class="text-xs sm:text-sm text-slate-600 mb-3">Tempel link Web App atau cukup masukkan ID Deployment dari team Asix untuk mulai mengatur tokomu sendiri:</p>' +
+          '<div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 mb-3">' +
+            '<button type="button" onclick="state.onboardingMode=\'URL\'; render();" class="py-2 rounded-xl text-xs font-bold transition ' + (!isIdMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500') + '">Full Link URL (/exec)</button>' +
+            '<button type="button" onclick="state.onboardingMode=\'ID\'; render();" class="py-2 rounded-xl text-xs font-bold transition ' + (isIdMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500') + '">ID URL (AKfycb...)</button>' +
+          '</div>' +
           '<form onsubmit="saveApiConnection(event)" class="space-y-3">' +
-            '<input id="onboardingApiInput" type="url" required placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-4 py-3 rounded-2xl border border-slate-200 text-sm focus:outline-none focus:border-slate-400" />' +
-            '<button type="submit" class="w-full py-3.5 rounded-2xl font-bold text-sm bg-primary shadow-md flex items-center justify-center gap-2">' +
+            (isIdMode
+              ? '<div>' +
+                  '<input id="onboardingApiInput" type="text" required placeholder="Tempel ID Deployment, contoh: AKfycbx89..." class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-mono focus:outline-none focus:border-slate-400" />' +
+                  '<p class="text-[11px] text-slate-400 mt-1 px-1">Otomatis dirakit menjadi https://script.google.com/macros/s/[ID]/exec</p>' +
+                '</div>'
+              : '<div>' +
+                  '<input id="onboardingApiInput" type="url" required placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-slate-400" />' +
+                '</div>'
+            ) +
+            '<button type="submit" class="w-full py-3.5 rounded-2xl font-bold text-sm bg-primary shadow-md flex items-center justify-center gap-2 active:scale-95 transition-transform">' +
               '<span class="material-symbols-rounded text-lg">settings_suggest</span>' +
               '<span>Langsung setting tokomu sendiri</span>' +
             '</button>' +
           '</form>' +
+          getAsixBrandingFooterHtml() +
         '</div>' +
       '</div>';
     return;
@@ -1687,7 +2014,6 @@ function render() {
   var isOwner = state.user && state.user.role === 'OWNER';
   var isStaff = Boolean(state.user);
 
-  // Header Pojok Kanan Atas (Hanya "Owner" atau "Kasir" + Logout)
   var roleLabel = isOwner ? 'Owner' : 'Kasir';
   var authButtonHtml = isStaff
     ? '<button onclick="logoutUser()" title="Keluar" class="h-10 px-3.5 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">' +
@@ -1700,10 +2026,10 @@ function render() {
       '</button>';
 
   var headerHtml =
-    '<header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-100 px-4 py-3">' +
+    '<header class="sticky top-0 z-40 glass-surface border-b border-slate-200/70 px-4 py-3">' +
       '<div class="max-w-6xl mx-auto flex items-center justify-between gap-2">' +
         '<div class="flex items-center gap-3 min-w-0">' +
-          '<img src="' + escapeHtml(cfg.logo_url || './logo-header.png') + '" onerror="this.src=\'./logo-header.png\'" class="w-11 h-11 rounded-2xl object-cover border border-slate-100 shrink-0" />' +
+          '<img src="' + escapeHtml(cfg.logo_url || './logo-header.png') + '" onerror="this.src=\'./logo-header.png\'" class="w-11 h-11 rounded-2xl object-cover border border-slate-200 bg-white shrink-0 md:hidden" />' +
           '<div class="min-w-0">' +
             '<div class="flex items-center gap-2">' +
               '<h1 class="font-extrabold text-base text-slate-900 truncate">' + escapeHtml(cfg.nama_toko) + '</h1>' +
@@ -1745,7 +2071,7 @@ function render() {
 
   var navItems = [
     { id: 'katalog', icon: 'storefront', label: 'Katalog' },
-    { id: 'keranjang', icon: 'shopping_cart', label: 'Keranjang', badge: cartCount || (state.pendingTracker.length ? '!' : 0), badgeId: 'navBadgeKeranjang' },
+    { id: 'keranjang', icon: 'shopping_cart', label: 'Keranjang', badge: cartCount || (state.pendingTracker.length ? '!' : 0), badgeId: 'navBadgeKeranjang', sideBadgeId: 'sideBadgeKeranjang' },
     { id: 'info', icon: 'info', label: 'Info Toko' }
   ];
   if (isStaff) {
@@ -1758,8 +2084,43 @@ function render() {
     navItems.push({ id: 'pengaturan', icon: 'tune', label: 'Toko' });
   }
 
+  // DESKTOP COLLAPSIBLE SIDEBAR (>= 768px)
+  var collapsed = state.sidebarCollapsed;
+  var sidebarHtml =
+    '<aside class="desktop-sidebar hidden md:flex flex-col fixed top-0 left-0 bottom-0 z-50 glass-surface border-r border-slate-200/80 shadow-sm">' +
+      '<div class="p-3.5 border-b border-slate-200/70 flex items-center ' + (collapsed ? 'justify-center' : 'justify-between') + ' gap-2 min-h-[68px]">' +
+        '<div class="flex items-center gap-2.5 min-w-0">' +
+          '<img src="' + escapeHtml(cfg.logo_url || './logo-header.png') + '" onerror="this.src=\'./logo-header.png\'" class="w-10 h-10 rounded-xl object-cover border border-slate-200 bg-white shrink-0" />' +
+          (!collapsed ? '<div class="min-w-0"><div class="font-extrabold text-xs text-slate-900 truncate">' + escapeHtml(cfg.nama_toko) + '</div><div class="text-[10px] text-slate-400 truncate">Menu Navigasi</div></div>' : '') +
+        '</div>' +
+        (!collapsed
+          ? '<button onclick="toggleDesktopSidebar()" title="Perkecil Sidebar" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><span class="material-symbols-rounded text-lg">menu_open</span></button>'
+          : '') +
+      '</div>' +
+      (collapsed
+        ? '<div class="px-2 pt-2 flex justify-center"><button onclick="toggleDesktopSidebar()" title="Perlebar Sidebar" class="w-10 h-9 rounded-xl hover:bg-slate-100 text-slate-600 flex items-center justify-center"><span class="material-symbols-rounded text-xl">menu</span></button></div>'
+        : '') +
+      '<div class="flex-1 overflow-y-auto p-2.5 space-y-1.5">' +
+        navItems.map(function (n) {
+          var active = state.tab === n.id;
+          var badgeHtml = n.sideBadgeId
+            ? '<span id="' + n.sideBadgeId + '" class="' + (n.badge ? '' : 'hidden ') + (collapsed ? 'absolute top-1.5 right-2 ' : 'ml-auto ') + 'min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">' + (n.badge || '') + '</span>'
+            : (n.badge ? '<span class="' + (collapsed ? 'absolute top-1.5 right-2 ' : 'ml-auto ') + 'min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">' + n.badge + '</span>' : '');
+          return '<button onclick="switchTab(\'' + n.id + '\')" title="' + n.label + '" class="relative w-full flex items-center ' + (collapsed ? 'justify-center px-2 py-3' : 'px-3.5 py-2.5 gap-3') + ' rounded-2xl text-xs transition ' + (active ? 'bg-primary font-bold shadow-sm' : 'text-slate-600 hover:bg-slate-100/80 font-semibold') + '">' +
+            '<span class="material-symbols-rounded text-[21px] shrink-0">' + n.icon + '</span>' +
+            (!collapsed ? '<span class="truncate">' + n.label + '</span>' : '') +
+            badgeHtml +
+          '</button>';
+        }).join('') +
+      '</div>' +
+      (!collapsed
+        ? '<div class="p-3 border-t border-slate-200/70 text-[10px] text-slate-400 text-center">Asix Studio &bull; 0851-1314-8357</div>'
+        : '') +
+    '</aside>';
+
+  // MOBILE BOTTOM NAVIGATION (< 768px)
   var navHtml =
-    '<nav class="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 px-2 py-1.5">' +
+    '<nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-surface border-t border-slate-200 px-2 py-1.5">' +
       '<div class="max-w-4xl mx-auto flex items-center justify-around overflow-x-auto no-scrollbar">' +
         navItems.map(function (n) {
           var active = state.tab === n.id;
@@ -1775,7 +2136,7 @@ function render() {
       '</div>' +
     '</nav>';
 
-  app.innerHTML = headerHtml + marqueeHtml + '<main class="max-w-6xl mx-auto p-4">' + bodyHtml + '</main>' + navHtml;
+  app.innerHTML = sidebarHtml + headerHtml + marqueeHtml + '<main class="max-w-6xl mx-auto p-4">' + bodyHtml + '</main>' + navHtml;
 }
 
 function switchTab(t) {
@@ -1987,11 +2348,42 @@ function renderKeranjangTab() {
 }
 
 // ============================================================================
-// TAB 3: INFO TOKO (JAM BUKA DINAMIS + BADGE QRIS TOKO)
+// TAB 3: INFO TOKO (PETA MAPS + QR LINK TOKO CETAK + QRIS + FOOTER ASIX STUDIO)
 // ============================================================================
 function renderInfoTab() {
   var cfg = state.storeConfig;
   var waUrl = 'https://wa.me/' + cleanWaNumber(cfg.no_wa);
+  var mapsUrls = buildMapsUrls(cfg.lokasi_maps, cfg.alamat, cfg.nama_toko);
+  var qrStoreUrl = getStoreQrImageUrl(260);
+
+  var mapCardHtml = mapsUrls.embedUrl
+    ? '<div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">' +
+        '<div class="flex items-center justify-between">' +
+          '<h3 class="font-bold text-base text-slate-900 flex items-center gap-1.5"><span class="material-symbols-rounded text-blue-600">map</span>Lokasi Toko</h3>' +
+        '</div>' +
+        '<div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">' +
+          '<iframe src="' + escapeHtml(mapsUrls.embedUrl) + '" class="w-full h-56 border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>' +
+        '</div>' +
+        '<a href="' + escapeHtml(mapsUrls.navUrl) + '" target="_blank" class="w-full py-3 rounded-2xl bg-blue-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 hover:bg-blue-700">' +
+          '<span class="material-symbols-rounded text-lg">directions</span><span>Buka Rute / Google Maps</span>' +
+        '</a>' +
+      '</div>'
+    : '';
+
+  var storeQrCardHtml =
+    '<div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm text-center">' +
+      '<h3 class="font-bold text-base text-slate-900 mb-1">QR Code Link Toko</h3>' +
+      '<p class="text-xs text-slate-500 mb-3">Scan QR ini untuk membuka katalog online toko di HP Anda</p>' +
+      '<img src="' + escapeHtml(qrStoreUrl) + '" onclick="openZoomModal(\'' + escapeHtml(qrStoreUrl) + '\', \'QR Link ' + escapeHtml(cfg.nama_toko) + '\')" class="w-48 h-48 mx-auto rounded-2xl border border-slate-200 cursor-zoom-in bg-white p-2" />' +
+      '<div class="grid grid-cols-2 gap-2 mt-3">' +
+        '<button type="button" onclick="copyClientLink()" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5">' +
+          '<span class="material-symbols-rounded text-base">content_copy</span><span>Salin Link</span>' +
+        '</button>' +
+        '<button type="button" onclick="printStoreQrPoster()" class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5">' +
+          '<span class="material-symbols-rounded text-base">print</span><span>Cetak QR Toko</span>' +
+        '</button>' +
+      '</div>' +
+    '</div>';
 
   var qrisCardHtml = cfg.qris_url
     ? '<div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm text-center">' +
@@ -2025,10 +2417,10 @@ function renderInfoTab() {
         '<span class="material-symbols-rounded text-lg">chat</span><span>Chat WhatsApp</span>' +
       '</a>' +
     '</div>' +
+    mapCardHtml +
+    storeQrCardHtml +
     qrisCardHtml +
-    '<div class="text-center pt-2">' +
-      '<button onclick="resetApiConnection()" class="text-xs text-slate-400 underline hover:text-slate-600">Ganti Koneksi URL API Toko</button>' +
-    '</div>' +
+    getAsixBrandingFooterHtml() +
   '</div>';
 }
 
@@ -2218,7 +2610,7 @@ function renderAntreanTab() {
 }
 
 // ============================================================================
-// TAB 6: MASTER PRODUK (OWNER — SEARCH PARTIAL UPDATE)
+// TAB 6: MASTER PRODUK (OWNER — SEARCH PARTIAL UPDATE + IMPORT CSV MASSAL)
 // ============================================================================
 function buildProdListHtml() {
   var q = state.prodSearch.toLowerCase();
@@ -2251,8 +2643,15 @@ function updateProdList() {
 
 function renderProdukTab() {
   return '<div class="space-y-3">' +
-    '<div class="flex gap-2">' +
-      '<input id="prodSearchInput" type="text" value="' + escapeHtml(state.prodSearch) + '" oninput="state.prodSearch=this.value; updateProdList();" placeholder="Cari produk..." class="flex-1 px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-sm" />' +
+    '<div class="flex flex-wrap gap-2">' +
+      '<input id="prodSearchInput" type="text" value="' + escapeHtml(state.prodSearch) + '" oninput="state.prodSearch=this.value; updateProdList();" placeholder="Cari produk..." class="flex-1 min-w-[180px] px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-sm" />' +
+      '<button type="button" onclick="downloadProductCsvTemplate()" title="Download Template CSV" class="px-3 py-2.5 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1">' +
+        '<span class="material-symbols-rounded text-base">download</span><span>Template CSV</span>' +
+      '</button>' +
+      '<label title="Import Produk dari File CSV" class="px-3 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">' +
+        '<span class="material-symbols-rounded text-base">upload_file</span><span>Import CSV</span>' +
+        '<input type="file" accept=".csv,text/csv" class="hidden" onchange="handleImportProductsCsv(this)" />' +
+      '</label>' +
       '<button onclick="openProductModal(null)" class="px-4 py-2.5 rounded-2xl bg-primary text-xs font-bold flex items-center gap-1"><span class="material-symbols-rounded text-base">add</span>Tambah</button>' +
     '</div>' +
     '<div id="prodListWrap" class="bg-white rounded-3xl border border-slate-200 overflow-hidden">' + buildProdListHtml() + '</div>' +
@@ -2340,21 +2739,38 @@ function renderLaporanTab() {
 }
 
 // ============================================================================
-// TAB 8: PENGATURAN TOKO WHITE-LABEL, JAM BUKA, PENGUMUMAN & GANTI PIN (OWNER)
+// TAB 8: PENGATURAN TOKO WHITE-LABEL, LOKASI MAPS, GANTI PIN & GANTI API (OWNER)
 // ============================================================================
 function renderPengaturanTab() {
   var cfg = state.storeConfig;
-  var clientLink = window.location.origin + window.location.pathname + '?api=' + encodeURIComponent(state.apiUrl);
+  var clientLink = getStoreShareLink();
   var userOptions = (state.usersList && state.usersList.length)
     ? state.usersList.map(function (u) { return '<option value="' + escapeHtml(u.username) + '">' + escapeHtml(u.nama + ' (' + u.role + ')') + '</option>'; }).join('')
     : '<option value="owner">Owner Toko (OWNER)</option><option value="kasir">Kasir 1 (KASIR)</option>';
 
   return '<div class="max-w-xl mx-auto space-y-4">' +
     '<form onsubmit="saveStoreSettings(event)" class="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">' +
-      '<h2 class="font-extrabold text-base">Pengaturan Toko (White-Label)</h2>' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<h2 class="font-extrabold text-base">Pengaturan Toko (White-Label)</h2>' +
+        '<button type="button" onclick="resetApiConnection()" title="Ganti Koneksi URL API Toko (Khusus Owner)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 text-[11px] font-bold flex items-center gap-1 transition">' +
+          '<span class="material-symbols-rounded text-sm">link</span><span>Ganti API Toko</span>' +
+        '</button>' +
+      '</div>' +
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Nama Toko</label><input id="setNama" required value="' + escapeHtml(cfg.nama_toko) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Tagline</label><input id="setTagline" value="' + escapeHtml(cfg.tagline) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Alamat Lengkap</label><input id="setAlamat" value="' + escapeHtml(cfg.alamat) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
+
+      '<div>' +
+        '<label class="block text-xs font-semibold text-slate-600 mb-1">Lokasi Google Maps (Koordinat / Link Maps / Alamat Peta)</label>' +
+        '<div class="flex gap-2">' +
+          '<input id="setLokasiMaps" placeholder="Contoh: -8.6500, 115.2167 atau link Google Maps" value="' + escapeHtml(cfg.lokasi_maps) + '" class="flex-1 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm" />' +
+          '<button type="button" onclick="previewOwnerMapsNav()" title="Buka Navigasi Google Maps" class="px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold flex items-center gap-1 shrink-0">' +
+            '<span class="material-symbols-rounded text-base">directions</span><span>Cek Peta</span>' +
+          '</button>' +
+        '</div>' +
+        '<p class="text-[11px] text-slate-400 mt-1">Jika dikosongkan, peta di halaman Info Toko otomatis mengikuti Alamat Lengkap di atas.</p>' +
+      '</div>' +
+
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Nomor WhatsApp Toko (628...)</label><input id="setWa" value="' + escapeHtml(cfg.no_wa) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Jam Buka Toko</label><input id="setJamBuka" placeholder="Contoh: Buka setiap hari 07.30 - 21.00, Senin Tutup" value="' + escapeHtml(cfg.jam_buka) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
       '<div><label class="block text-xs font-semibold text-slate-600 mb-1">Running Text Pengumuman Katalog (Kosongkan jika tidak ada)</label><input id="setPengumuman" placeholder="Contoh: Promo hari ini diskon 10% jam 14.00 - 15.00 WIB" value="' + escapeHtml(cfg.pengumuman) + '" class="w-full px-3.5 py-2.5 rounded-xl border text-sm" /></div>' +
@@ -2402,8 +2818,21 @@ function renderPengaturanTab() {
     '<div class="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-2">' +
       '<h3 class="font-bold text-sm">Link Khusus Toko (Untuk QR Meja / Bio WA)</h3>' +
       '<input type="text" readonly value="' + escapeHtml(clientLink) + '" class="w-full px-3 py-2 rounded-xl bg-slate-50 border text-xs text-slate-600" />' +
-      '<button onclick="copyClientLink()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Salin Link Toko</button>' +
+      '<div class="grid grid-cols-2 gap-2">' +
+        '<button onclick="copyClientLink()" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Salin Link Toko</button>' +
+        '<button onclick="printStoreQrPoster()" class="py-2.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold">Cetak QR Toko</button>' +
+      '</div>' +
     '</div>' +
+
+    '<div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between gap-2">' +
+      '<div>' +
+        '<div class="text-xs font-bold text-slate-800">Koneksi Backend Toko</div>' +
+        '<div class="text-[11px] text-slate-500">Hanya Owner yang dapat mengganti link Apps Script</div>' +
+      '</div>' +
+      '<button type="button" onclick="resetApiConnection()" class="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold shrink-0">Ganti Koneksi URL API Toko</button>' +
+    '</div>' +
+
+    getAsixBrandingFooterHtml() +
   '</div>';
 }
 
