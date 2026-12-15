@@ -1006,9 +1006,9 @@ function openPosPayModal(pendingOrder) {
     subtotal: subtotal,
     diskon: 0,
     method: 'TUNAI',
-    nama: pendingOrder.nama_pelanggan || 'Pelanggan Web',
-    wa: pendingOrder.no_wa_pelanggan || '',
-    alamat: extractedAlamat
+    nama: String(pendingOrder.nama_pelanggan || 'Pelanggan Web'),
+    wa: String(pendingOrder.no_wa_pelanggan || ''),
+    alamat: String(extractedAlamat || '')
   };
 
   renderPosPayModal();
@@ -1064,26 +1064,26 @@ function renderPosPayModal() {
 }
 
 async function confirmPendingOrderPayment() {
-  var ctx = window._activePayContext;
-  var btn = document.getElementById('btnConfirmPosPay');
-  btn.disabled = true; btn.innerHTML = '<span>Memproses...</span>';
+     var ctx = window._activePayContext;
+     if (!ctx) return;
+     var btn = document.getElementById('btnConfirmPosPay');
+     if (btn) { btn.disabled = true; btn.innerHTML = '<span>Memproses...</span>'; }
 
-  var diskon = Math.max(0, Math.min(ctx.subtotal, Number(ctx.diskon || 0)));
-  var payload = {
-    action: 'processTransaction',
-    username: state.user.username,
-    pin_password: state.user.pin_password,
-    nama_pelanggan: (ctx.nama || 'Pelanggan Web').trim(),
-    no_wa_pelanggan: (ctx.wa || '').trim(),
-    alamat_pelanggan: (ctx.alamat || '').trim(),
-    sumber: 'WEB',
-    metode_bayar: ctx.method,
-    diskon: diskon,
-    pending_order_id: ctx.pendingOrder.order_id,
-    items: ctx.items
-  };
-
-  try {
+     try {
+       var diskon = Math.max(0, Math.min(ctx.subtotal, Number(ctx.diskon || 0)));
+       var payload = {
+         action: 'processTransaction',
+         username: state.user.username,
+         pin_password: state.user.pin_password,
+         nama_pelanggan: String(ctx.nama || 'Pelanggan Web').trim(),
+         no_wa_pelanggan: String(ctx.wa || '').trim(),
+         alamat_pelanggan: String(ctx.alamat || '').trim(),
+         sumber: 'WEB',
+         metode_bayar: ctx.method,
+         diskon: diskon,
+         pending_order_id: String(ctx.pendingOrder.order_id || '').trim(),
+         items: ctx.items
+       };
     var res = await fetch(state.apiUrl, { method: 'POST', body: JSON.stringify(payload) });
     var data = await res.json();
     if (data.success) {
