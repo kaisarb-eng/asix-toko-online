@@ -1228,15 +1228,33 @@ async function syncOfflineQueue() {
   }
 }
 
+function getReceiptSummary(trx) {
+  var rawSubtotal = trx.subtotal_omzet !== undefined ? Number(trx.subtotal_omzet) : Number(trx.total_omzet || 0);
+  var totalDiskon = Number(trx.diskon || 0);
+  var totalDiskonItem = (trx.items || []).reduce(function (s, it) {
+    var lineSub = Number(it.harga_satuan || 0) * Number(it.qty || 0);
+    var discItem = Math.max(0, Math.min(lineSub, Number(it.diskon_item || 0)));
+    return s + discItem;
+  }, 0);
+  var subTotalAfterItem = Math.max(0, rawSubtotal - totalDiskonItem);
+  var diskonTambahan = Math.max(0, totalDiskon - totalDiskonItem);
+  return {
+    subTotalAfterItem: subTotalAfterItem,
+    diskonTambahan: diskonTambahan,
+    totalDiskonItem: totalDiskonItem
+  };
+}
+
 function showReceiptModal(trx) {
   window._lastReceipt = trx;
-  var subtotal = trx.subtotal_omzet !== undefined ? Number(trx.subtotal_omzet) : Number(trx.total_omzet || 0);
-  var diskon = Number(trx.diskon || 0);
+  var sum = getReceiptSummary(trx);
 
   var itemRows = trx.items.map(function (it) {
-    var discItem = Number(it.diskon_item || 0);
+    var lineSub = Number(it.harga_satuan || 0) * Number(it.qty || 0);
+    var discItem = Math.max(0, Math.min(lineSub, Number(it.diskon_item || 0)));
+    var lineNet = lineSub - discItem;
     return '<div class="py-1">' +
-      '<div class="flex justify-between text-xs gap-2"><span>' + escapeHtml(it.nama_produk) + ' (' + it.qty + ' ' + escapeHtml(it.satuan) + ')</span><span class="font-semibold shrink-0">' + formatRp(it.harga_satuan * it.qty) + '</span></div>' +
+      '<div class="flex justify-between text-xs gap-2"><span>' + escapeHtml(it.nama_produk) + ' (' + it.qty + ' ' + escapeHtml(it.satuan) + ')</span><span class="font-semibold shrink-0">' + formatRp(lineNet) + '</span></div>' +
       (discItem > 0 ? '<div class="text-[11px] text-red-600">Diskon item: -' + formatRp(discItem) + '</div>' : '') +
     '</div>';
   }).join('');
@@ -1256,8 +1274,8 @@ function showReceiptModal(trx) {
         '</div>' +
         itemRows +
         '<div class="border-t border-slate-200 mt-2 pt-2 space-y-1 text-xs">' +
-          '<div class="flex justify-between text-slate-500"><span>Sub Total</span><span>' + formatRp(subtotal) + '</span></div>' +
-          (diskon > 0 ? '<div class="flex justify-between text-red-600"><span>Total Diskon</span><span>-' + formatRp(diskon) + '</span></div>' : '') +
+          '<div class="flex justify-between text-slate-500"><span>Sub Total</span><span>' + formatRp(sum.subTotalAfterItem) + '</span></div>' +
+          (sum.diskonTambahan > 0 ? '<div class="flex justify-between text-red-600"><span>Diskon Tambahan</span><span>-' + formatRp(sum.diskonTambahan) + '</span></div>' : '') +
           '<div class="flex justify-between font-extrabold text-sm text-slate-900 pt-1"><span>Total Bayar</span><span>' + formatRp(trx.total_omzet) + '</span></div>' +
         '</div>' +
       '</div>' +
@@ -1280,8 +1298,7 @@ function sendReceiptWA() {
   var trx = window._lastReceipt;
   if (!trx) return;
   var wa = cleanWaNumber(trx.no_wa_pelanggan);
-  var subtotal = trx.subtotal_omzet !== undefined ? Number(trx.subtotal_omzet) : Number(trx.total_omzet || 0);
-  var diskon = Number(trx.diskon || 0);
+  var sum = getReceiptSummary(trx);
 
   var greeting = (trx.nama_pelanggan && trx.nama_pelanggan !== 'Pelanggan Umum')
     ? 'Halo Kak *' + trx.nama_pelanggan + '*, berikut struk belanja Anda:\n\n'
@@ -1296,14 +1313,16 @@ function sendReceiptWA() {
   if (trx.alamat_pelanggan) lines.push('Alamat: ' + trx.alamat_pelanggan);
   lines.push('--------------------------------');
   trx.items.forEach(function (it) {
-    var discItem = Number(it.diskon_item || 0);
-    var line = it.nama_produk + ' (' + it.qty + ' ' + it.satuan + ') - ' + formatRp(it.harga_satuan * it.qty);
-    if (discItem > 0) line += ' [Diskon -' + formatRp(discItem) + ']';
+    var lineSub = Number(it.harga_satuan || 0) * Number(it.qty || 0);
+    var discItem = Math.max(0, Math.min(lineSub, Number(it.diskon_item || 0)));
+    var lineNet = lineSub - discItem;
+    var line = it.nama_produk + ' (' + it.qty + ' ' + it.satuan + ') - ' + formatRp(lineNet);
+    if (discItem > 0) line += ' [Diskon item -' + formatRp(discItem) + ']';
     lines.push(line);
   });
   lines.push('--------------------------------');
-  lines.push('Sub Total: ' + formatRp(subtotal));
-  if (diskon > 0) lines.push('Total Diskon: -' + formatRp(diskon));
+  lines.push('Sub Total: ' + formatRp(sum.subTotalAfterItem));
+  if (sum.diskonTambahan > 0) lines.push('Diskon Tambahan: -' + formatRp(sum.diskonTambahan));
   lines.push('*Total Bayar: ' + formatRp(trx.total_omzet) + '*');
   if (trx.metode_bayar === 'TRANSFER' && state.storeConfig.info_rekening) {
     lines.push('');
@@ -1321,19 +1340,20 @@ function printInvoiceA4() {
   var trx = window._lastReceipt;
   var cfg = state.storeConfig;
   if (!trx) return;
-  var subtotal = trx.subtotal_omzet !== undefined ? Number(trx.subtotal_omzet) : Number(trx.total_omzet || 0);
-  var diskon = Number(trx.diskon || 0);
+  var sum = getReceiptSummary(trx);
   var tglLengkap = String(trx.tanggal_waktu || '');
 
   var rowsHtml = trx.items.map(function (it, idx) {
-    var discItem = Number(it.diskon_item || 0);
+    var lineSub = Number(it.harga_satuan || 0) * Number(it.qty || 0);
+    var discItem = Math.max(0, Math.min(lineSub, Number(it.diskon_item || 0)));
+    var lineNet = lineSub - discItem;
     return '<tr>' +
       '<td style="text-align:center;">' + (idx + 1) + '</td>' +
       '<td style="text-align:center;">' + it.qty + '</td>' +
       '<td style="text-align:center;">' + escapeHtml(it.satuan) + '</td>' +
       '<td>' + escapeHtml(it.nama_produk) + (discItem > 0 ? '<div style="font-size:10px;color:#dc2626;margin-top:2px;">Diskon item: -' + formatRp(discItem) + '</div>' : '') + '</td>' +
       '<td style="text-align:right;">' + formatNum(it.harga_satuan) + '</td>' +
-      '<td style="text-align:right;">' + formatNum(it.harga_satuan * it.qty) + '</td>' +
+      '<td style="text-align:right;">' + formatNum(lineNet) + '</td>' +
     '</tr>';
   }).join('');
 
@@ -1366,7 +1386,7 @@ function printInvoiceA4() {
       'table.items th { background: #f8fafc; font-weight: bold; text-align: center; }' +
       '.bottom-grid { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; }' +
       '.pay-box { flex: 1.2; border: 1px solid #1e3a8a; border-radius: 10px; padding: 10px 14px; font-size: 11px; line-height: 1.5; }' +
-      '.sum-table { width: 260px; border-collapse: collapse; }' +
+      '.sum-table { width: 280px; border-collapse: collapse; }' +
       '.sum-table td { padding: 5px 8px; font-weight: bold; }' +
       '.sum-table td.num { border: 1px solid #000; text-align: right; background: #e0f7fa; width: 120px; }' +
       '.sign-row { display: flex; justify-content: space-between; margin-top: 28px; padding: 0 36px; text-align: center; }' +
@@ -1411,8 +1431,8 @@ function printInvoiceA4() {
           formatMultilineHtml(cfg.info_rekening || 'Tunai / QRIS Toko') +
         '</div>' +
         '<table class="sum-table">' +
-          '<tr><td>Sub Total</td><td class="num">' + formatNum(subtotal) + '</td></tr>' +
-          '<tr><td>Diskon</td><td class="num">' + (diskon > 0 ? '-' + formatNum(diskon) : '-') + '</td></tr>' +
+          '<tr><td>Sub Total</td><td class="num">' + formatNum(sum.subTotalAfterItem) + '</td></tr>' +
+          '<tr><td>Diskon Tambahan</td><td class="num">' + (sum.diskonTambahan > 0 ? '-' + formatNum(sum.diskonTambahan) : '-') + '</td></tr>' +
           '<tr><td>Total Invoice</td><td class="num">' + formatNum(trx.total_omzet) + '</td></tr>' +
         '</table>' +
       '</div>' +
@@ -1430,14 +1450,15 @@ function printThermal58() {
   var trx = window._lastReceipt;
   var cfg = state.storeConfig;
   if (!trx) return;
-  var subtotal = trx.subtotal_omzet !== undefined ? Number(trx.subtotal_omzet) : Number(trx.total_omzet || 0);
-  var diskon = Number(trx.diskon || 0);
+  var sum = getReceiptSummary(trx);
 
   var itemsHtml = trx.items.map(function (it) {
-    var discItem = Number(it.diskon_item || 0);
+    var lineSub = Number(it.harga_satuan || 0) * Number(it.qty || 0);
+    var discItem = Math.max(0, Math.min(lineSub, Number(it.diskon_item || 0)));
+    var lineNet = lineSub - discItem;
     return '<div style="margin-bottom:4px;">' +
       '<div>' + escapeHtml(it.nama_produk) + '</div>' +
-      '<div style="display:flex;justify-content:space-between;"><span>' + it.qty + ' ' + escapeHtml(it.satuan) + ' x ' + formatNum(it.harga_satuan) + '</span><span>' + formatNum(it.harga_satuan * it.qty) + '</span></div>' +
+      '<div style="display:flex;justify-content:space-between;"><span>' + it.qty + ' ' + escapeHtml(it.satuan) + ' x ' + formatNum(it.harga_satuan) + '</span><span>' + formatNum(lineNet) + '</span></div>' +
       (discItem > 0 ? '<div style="font-size:10px;">Disc item: -' + formatRp(discItem) + '</div>' : '') +
     '</div>';
   }).join('');
@@ -1469,8 +1490,8 @@ function printThermal58() {
       '<div class="line"></div>' +
       itemsHtml +
       '<div class="line"></div>' +
-      '<div class="row"><span>Sub Total</span><span>' + formatRp(subtotal) + '</span></div>' +
-      (diskon > 0 ? '<div class="row"><span>Diskon</span><span>-' + formatRp(diskon) + '</span></div>' : '') +
+      '<div class="row"><span>Sub Total</span><span>' + formatRp(sum.subTotalAfterItem) + '</span></div>' +
+      (sum.diskonTambahan > 0 ? '<div class="row"><span>Diskon Tambahan</span><span>-' + formatRp(sum.diskonTambahan) + '</span></div>' : '') +
       '<div class="row b" style="font-size:12px;margin-top:3px;"><span>TOTAL</span><span>' + formatRp(trx.total_omzet) + '</span></div>' +
       rekThermalHtml +
       '<div class="line"></div>' +
