@@ -233,6 +233,7 @@ var state = {
   reportStart: '',
   reportEnd: '',
   reportSubTab: 'RINGKASAN',
+  reportHistorySearch: '',
   prodSearch: '',
   isOnline: navigator.onLine
 };
@@ -1843,7 +1844,91 @@ async function voidTrx(noNota) {
     else showToast(d.message, 'error');
   } catch (err) { showToast('Gagal melakukan Void.', 'error'); }
 }
+function openHistoryReceipt(noNota) {
+  var trx = state.transactions.find(function (t) {
+    return String(t.no_nota) === String(noNota);
+  });
+  if (!trx) {
+    showToast('Data transaksi tidak ditemukan.', 'error');
+    return;
+  }
 
+  var items = state.details.filter(function (d) {
+    return String(d.no_nota) === String(noNota);
+  }).map(function (d) {
+    return {
+      sku_id: d.sku_id,
+      nama_produk: d.nama_produk,
+      satuan: d.satuan || 'Pcs',
+      qty: Number(d.qty || 0),
+      harga_satuan: Number(d.harga_satuan || 0)
+    };
+  });
+
+  var subtotal = items.length > 0
+    ? items.reduce(function (s, it) { return s + (it.harga_satuan * it.qty); }, 0)
+    : (Number(trx.total_omzet || 0) + Number(trx.diskon || 0));
+
+  showReceiptModal({
+    no_nota: trx.no_nota,
+    tanggal_waktu: trx.tanggal_waktu,
+    nama_pelanggan: trx.nama_pelanggan || 'Pelanggan Umum',
+    no_wa_pelanggan: trx.no_wa_pelanggan || '',
+    alamat_pelanggan: trx.alamat_pelanggan || '',
+    metode_bayar: trx.metode_bayar || 'TUNAI',
+    subtotal_omzet: subtotal,
+    diskon: Number(trx.diskon || 0),
+    total_omzet: Number(trx.total_omzet || 0),
+    items: items
+  });
+}
+
+function buildRiwayatListHtml() {
+  var r = getFilteredReportData();
+  var q = String(state.reportHistorySearch || '').toLowerCase().trim();
+
+  var list = state.transactions.filter(function (t) {
+    var d = String(t.tanggal_waktu || '').slice(0, 10);
+    var inRange = d >= r.startStr && d <= r.endStr;
+    if (!inRange) return false;
+    if (!q) return true;
+    return String(t.no_nota || '').toLowerCase().indexOf(q) !== -1 ||
+      String(t.nama_pelanggan || '').toLowerCase().indexOf(q) !== -1 ||
+      String(t.metode_bayar || '').toLowerCase().indexOf(q) !== -1 ||
+      String(t.kasir || '').toLowerCase().indexOf(q) !== -1;
+  }).slice().reverse();
+
+  if (list.length === 0) {
+    return '<div class="p-8 text-center text-xs text-slate-400">Tidak ada transaksi pada periode atau pencarian ini.</div>';
+  }
+
+  return list.map(function (t) {
+    return '<div class="flex flex-wrap items-center justify-between gap-2 p-3.5 border-b text-xs">' +
+      '<div>' +
+        '<b>' + escapeHtml(t.no_nota) + '</b> &bull; ' + escapeHtml(t.nama_pelanggan) + ' ' +
+        '<span class="px-1.5 py-0.5 rounded text-[10px] ' + (t.status === 'VOID' ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700') + '">' + escapeHtml(t.status) + '</span>' +
+        '<div class="text-[10px] text-slate-400">' +
+          escapeHtml(t.tanggal_waktu) + ' &bull; ' + escapeHtml(t.metode_bayar) +
+          (t.kasir ? ' &bull; Kasir: ' + escapeHtml(t.kasir) : '') +
+          (Number(t.diskon || 0) > 0 ? ' &bull; Diskon ' + formatRp(t.diskon) : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="flex items-center gap-2">' +
+        '<b>' + formatRp(t.total_omzet) + '</b>' +
+        '<button type="button" onclick="openHistoryReceipt(\'' + escapeHtml(t.no_nota) + '\')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center gap-1">' +
+          '<span class="material-symbols-rounded text-sm">receipt_long</span><span>Struk</span>' +
+        '</button>' +
+        (t.status === 'SELESAI' ? '<button type="button" onclick="voidTrx(\'' + escapeHtml(t.no_nota) + '\')" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-bold">Void</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function updateRiwayatList() {
+  var wrap = document.getElementById('riwayatListWrap');
+  if (wrap) wrap.innerHTML = buildRiwayatListHtml();
+}
+  
 // ============================================================================
 // PENGATURAN WHITE-LABEL, LOKASI MAPS, JAM BUKA, PENGUMUMAN & GANTI PIN (OWNER)
 // ============================================================================
@@ -2724,15 +2809,20 @@ function renderLaporanTab() {
         (r.exp.length ? r.exp.map(function (e) { return '<div class="flex justify-between text-xs py-2 border-b"><div><b>' + escapeHtml(e.keterangan) + '</b><div class="text-[10px] text-slate-400">' + escapeHtml(e.tanggal) + '</div></div><b class="text-red-600">' + formatRp(e.nominal) + '</b></div>'; }).join('') : '<div class="text-xs text-slate-400">Belum ada pengeluaran.</div>') +
       '</div>' +
     '</div>';
-  } else {
-    content = '<div class="bg-white rounded-3xl border overflow-hidden">' +
-      state.transactions.slice().reverse().slice(0, 50).map(function (t) {
-        return '<div class="flex items-center justify-between p-3.5 border-b text-xs">' +
-          '<div><b>' + escapeHtml(t.no_nota) + '</b> &bull; ' + escapeHtml(t.nama_pelanggan) + ' <span class="px-1.5 py-0.5 rounded text-[10px] ' + (t.status === 'VOID' ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-700') + '">' + escapeHtml(t.status) + '</span><div class="text-[10px] text-slate-400">' + escapeHtml(t.tanggal_waktu) + ' &bull; ' + escapeHtml(t.metode_bayar) + (Number(t.diskon || 0) > 0 ? ' &bull; Diskon ' + formatRp(t.diskon) : '') + '</div></div>' +
-          '<div class="flex items-center gap-2"><b>' + formatRp(t.total_omzet) + '</b>' + (t.status === 'SELESAI' ? '<button onclick="voidTrx(\'' + escapeHtml(t.no_nota) + '\')" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-bold">Void</button>' : '') + '</div>' +
-        '</div>';
-      }).join('') +
-    '</div>';
+ } else {
+    content =
+      '<div class="space-y-3">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+          '<div class="relative flex-1 min-w-[200px]">' +
+            '<span class="material-symbols-rounded absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>' +
+            '<input id="riwayatSearchInput" type="text" value="' + escapeHtml(state.reportHistorySearch) + '" oninput="state.reportHistorySearch=this.value; updateRiwayatList();" placeholder="Cari No. Nota, nama pelanggan, atau metode bayar..." class="w-full pl-9 pr-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 text-xs sm:text-sm focus:outline-none focus:border-slate-400" />' +
+          '</div>' +
+          '<div class="text-[11px] font-semibold text-slate-500 px-2">Periode: ' + escapeHtml(r.startStr) + ' s/d ' + escapeHtml(r.endStr) + '</div>' +
+        '</div>' +
+        '<div id="riwayatListWrap" class="bg-white rounded-3xl border overflow-hidden">' +
+          buildRiwayatListHtml() +
+        '</div>' +
+      '</div>';
   }
 
   return periodBar + subTabs + content;
